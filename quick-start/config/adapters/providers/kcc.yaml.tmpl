@@ -23,11 +23,15 @@ __PROVIDER_CONFIG__ Grievance
               "__PARTICIPANT_ID__|openagrinet:SchemeApplication":
                 # Every body travels sealed, in both directions: AES-256-CBC
                 # under a fixed key shared out of band, written as hex under
-                # data. The IV is the key's first sixteen bytes unless
-                # KCC_ENCRYPTION_IV names one -- the one fact KCC has not
-                # confirmed, and the only thing that changes if they do.
+                # data. KCC states its own IV rather than deriving one from the
+                # key, which is now confirmed: the credentials carry a separate
+                # sixteen-byte value, and without naming it here the adapter
+                # falls back to the key's first block and KCC answers "Unable
+                # to decrypting payload". Observed against the provider,
+                # 2026-12-01.
                 envelope: aesCbcFixedKey
                 envelopeKeyEnv: KCC_ENCRYPTION_KEY
+                envelopeIvEnv: KCC_ENCRYPTION_IV
                 envelopeRequestField: data
                 envelopeResponsePaths: "data"
                 # A refusal -- a wrong OTP, an unknown mobile -- comes back
