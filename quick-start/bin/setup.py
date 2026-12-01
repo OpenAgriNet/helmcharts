@@ -235,10 +235,10 @@ PROVIDERS = {
                 # One endpoint for both halves of the OTP exchange, as AIF has
                 # it. Never retried: a retry would send a second OTP.
                 ("init", "/validate_beneficiaries/", "aif/loan/v0.2/mappings/init.yaml", 20000, 0),
-                ("status", "/Status", "aif/loan/v0.2/mappings/status.yaml", 30000, 2, "GET"))),
+                ("status", "/Status", "aif/loan/v0.2/mappings/status.yaml", 30000, 2, "GET", True))),
             # Reading only: AIF publishes no call that files a ticket.
             ("openagrinet:Grievance", "Grievance", "v0.2", None, (
-                ("status", "/support-tickets", "aif/tickets/v0.2/mappings/status.yaml", 30000, 2, "GET"),)),
+                ("status", "/support-tickets", "aif/tickets/v0.2/mappings/status.yaml", 30000, 2, "GET", True),)),
         ),
     },
     # One capability, one host, a form login for the token, and every body
@@ -599,15 +599,22 @@ def ensure_actions_binding(participant_id, capability, actions, base_url=None):
 
     An action is (action, path, mappings, timeoutMs, retryMax) and may carry a
     sixth element naming its HTTP method. POST is the default because every
-    upstream behind this call but AIF's two read endpoints takes one."""
+    upstream behind this call but AIF's two read endpoints takes one.
+
+    A seventh element, true, says the operation declares a requestBody that
+    its method alone would deny it. AIF's two GETs read their parameter from
+    the body and refuse the call without one; the written-down reason is the
+    requestBody block in their openapi.yaml. Omitted everywhere else, so a row
+    that does not say it keeps today's behaviour."""
     binding = f"{participant_id}|{capability}"
     row = {"bindingKey": binding, "participantId": participant_id,
            "capabilityCode": capability, "status": "active",
-           "actions": [{"action": action, "method": method[0] if method else "POST",
+           "actions": [{"action": action, "method": rest[0] if rest else "POST",
                         "path": path,
                         "mappings": mappings, "timeoutMs": timeout,
-                        "retryMax": retries, "status": "active"}
-                       for action, path, mappings, timeout, retries, *method in actions]}
+                        "retryMax": retries, "status": "active",
+                        **({"sendsBody": True} if len(rest) > 1 and rest[1] else {})}
+                       for action, path, mappings, timeout, retries, *rest in actions]}
     if base_url:
         row["baseUrl"] = base_url
     ensure_row("ProviderSchema", {"bindingKey": {"eq": binding}}, row, binding)
