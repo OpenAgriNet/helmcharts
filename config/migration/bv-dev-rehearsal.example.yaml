@@ -17,10 +17,10 @@ applications:
   bv-knowledge-provider:
     enabled: false
     values:
+      backendImage:
+        digest: ""
+        pullSecrets: []
       api:
-        image: &knowledgeProviderImage
-          digest: ""
-          pullSecrets: []
         keycloak:
           url: ""
           issuerUrl: ""
@@ -33,7 +33,6 @@ applications:
           bucket: ""
           region: ""
       worker:
-        image: *knowledgeProviderImage
         objectStore: *rehearsalStore
       ui:
         image:

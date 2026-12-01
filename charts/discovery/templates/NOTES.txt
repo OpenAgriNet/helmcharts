@@ -49,7 +49,7 @@ nothing like their cause in the logs:
   1. "permission denied to create extension vector" means the database was not
      bootstrapped with it. `vector` is not a trusted extension, so the owner
      this service connects as cannot create it - the cluster must, at bootstrap,
-     as superuser. See charts/postgresql-cnpg/examples/discovery-db.dev.yaml.
+     as superuser before installing Discovery.
      "could not open extension control file" instead means the image has no
      pgvector at all; no stock CNPG operand image does.
   2. "load the validation spec" means neither the fetch nor the cache produced

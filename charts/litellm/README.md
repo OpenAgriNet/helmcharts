@@ -14,7 +14,7 @@ and the spending history.
 
 | Sub-chart (alias) | Source | What it runs |
 |---|---|---|
-| `postgresql-cnpg` (`postgresCluster`) | copy of this repo's `charts/postgresql-cnpg` | the gateway's Postgres, a CloudNativePG `Cluster` named `litellm-db` |
+| `postgresql-cnpg` (`postgresCluster`) | bundled CNPG cluster chart | the gateway's Postgres, a CloudNativePG `Cluster` named `litellm-db` |
 | `common` | copy of this repo's `charts/common` | the helpers this chart and the copy above use |
 
 Both are committed under `charts/` with an empty `repository`, so nothing is

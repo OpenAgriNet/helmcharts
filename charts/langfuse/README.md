@@ -28,7 +28,7 @@ so nothing is fetched at render time:
 
 | Sub-chart (alias) | Source | What it runs |
 |---|---|---|
-| `postgresql-cnpg` (`postgresCluster`) | copy of this repo's `charts/postgresql-cnpg` | Langfuse's metadata Postgres, a CloudNativePG `Cluster` named `langfuse-db` |
+| `postgresql-cnpg` (`postgresCluster`) | bundled CNPG cluster chart | Langfuse's metadata Postgres, a CloudNativePG `Cluster` named `langfuse-db` |
 | `minio` (`objectStorage`) | copy of this repo's `charts/minio` | S3 store for events, media and exports, `langfuse-minio`, bucket `langfuse` |
 | `valkey` (`redis`) | upstream valkey-io, vendored | queue and cache |
 | `seaweedfs` (`s3`) | upstream, vendored | an alternative S3 store, **off by default**; see below |

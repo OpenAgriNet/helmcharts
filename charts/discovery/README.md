@@ -27,12 +27,9 @@ name and created outside the chart.
 
 ## Install
 
-```bash
-# 1. The database — pgvector, plus `vector` created at bootstrap. Both matter; see below.
-helm install discovery-db charts/postgresql-cnpg -n postgres \
-  -f charts/postgresql-cnpg/examples/discovery-db.dev.yaml
+Prepare a PostgreSQL database with pgvector and an application login before installing Discovery.
 
-# 2. The service
+```bash
 helm install discovery charts/discovery -n discovery \
   -f charts/discovery/examples/discovery.dev.yaml
 
@@ -48,22 +45,14 @@ CREATE EXTENSION IF NOT EXISTS vector;    -- pgvector: the embedding column and 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;   -- contrib: trigram matching for lexical retrieval
 ```
 
-No stock CloudNativePG operand image carries pgvector, so the cluster needs an
-image that does. [`postgresql-cnpg`](../postgresql-cnpg) ships a ready example:
-
-```bash
-helm install discovery-db charts/postgresql-cnpg -n postgres \
-  -f charts/postgresql-cnpg/examples/discovery-db.dev.yaml
-```
-
-It pins `dhi.io/pgvector:0.8-pg16` — pgvector 0.8.6 and pg_trgm 1.6 on
+Use a PostgreSQL image with pgvector. The legacy Discovery environment used `dhi.io/pgvector:0.8-pg16` — pgvector 0.8.6 and pg_trgm 1.6 on
 PostgreSQL 16, amd64 and arm64. PostgreSQL **16** because that is what this
 service is verified against: the design doc names it, `tests/dbtest` pins
 `pgvector/pgvector:0.8.0-pg16`, and `EXPLAIN (GENERIC_PLAN)` in that suite is
 PG16-and-later only. The schema does apply cleanly to 14, so this is about
 staying on the tested major rather than a hard incompatibility.
 
-Two settings in that example are load-bearing:
+The previous deployment used two database settings:
 
 ### `vector` is not a trusted extension
 
