@@ -1,0 +1,114 @@
+{{- $local := .Values.localRelease }}
+{{- if $local }}
+  {{- $app := index .Values.applications $local }}
+  {{- if not $app }}{{ fail (printf "Unknown local release %s" $local) }}{{ end }}
+  {{- if not $app.enabled }}{{ fail (printf "Enable %s before rendering its local plan" $local) }}{{ end }}
+  {{- if $app.manifest }}{{ fail "Raw manifest adoption requires a separate ownership review" }}{{ end }}
+{{- end }}
+{{- range $name, $app := .Values.applications }}
+{{- if and $app.enabled (or (not $local) (eq $local $name)) }}
+{{- if eq $name "bv-shared-postgresql" }}
+  {{- $images := $app.values.imageCatalog.images | default list }}
+  {{- if ne (len $images) 1 }}
+    {{- fail "bv-shared-postgresql needs one qualified PostgreSQL 18 image catalog entry" }}
+  {{- end }}
+  {{- $image := first $images }}
+  {{- if or (ne (int $image.major) 18) (not (regexMatch "@sha256:[a-f0-9]{64}$" ($image.image | default ""))) }}
+    {{- fail "bv-shared-postgresql needs a PostgreSQL 18 image pinned by digest" }}
+  {{- end }}
+{{- end }}
+{{- if eq $name "bv-photon" }}
+  {{- range list $app.values.image.digest $app.values.index.image.digest }}
+    {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" (. | default "")) }}
+      {{- fail "bv-photon needs qualified runtime and index downloader image digests" }}
+    {{- end }}
+  {{- end }}
+  {{- if gt ($app.values.replicaCount | int) 0 }}
+    {{- range list $app.values.photon.jarSha256 $app.values.photon.indexSha256 }}
+      {{- if not (regexMatch "^[a-fA-F0-9]{64}$" (. | default "")) }}
+        {{- fail "bv-photon needs approved JAR and index checksums before starting a replica" }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if $app.requireImageDigest }}
+  {{- $image := $app.values.image }}
+  {{- if or (not ($image.repository | default "")) (not (regexMatch "^sha256:[a-f0-9]{64}$" ($image.digest | default ""))) }}
+    {{- fail (printf "%s needs an image repository and a qualified sha256 digest" $name) }}
+  {{- end }}
+{{- end }}
+{{- if $app.requireJobEntrypoint }}
+  {{- if not $app.values.cronJob.enabled }}
+    {{- fail (printf "%s must be configured as a CronJob" $name) }}
+  {{- end }}
+  {{- if not (or $app.values.command $app.values.args) }}
+    {{- fail (printf "%s needs the verified one-shot command or args" $name) }}
+  {{- end }}
+  {{- $_ := required (printf "%s needs an approved cronJob.schedule" $name) $app.values.cronJob.schedule }}
+{{- end }}
+{{- if $local }}
+---
+release: {{ $name }}
+namespace: {{ required "a release namespace is required" $app.namespace }}
+{{- if $app.chart }}
+repository: {{ $app.repository }}
+chart: {{ $app.chart }}
+version: {{ $app.version | quote }}
+{{- with $app.localPath }}
+path: {{ . | quote }}
+{{- end }}
+{{- else }}
+path: {{ $app.path }}
+{{- end }}
+values:
+  {{- toYaml ($app.values | default dict) | nindent 2 }}
+{{- else }}
+{{- $revision := "" }}
+{{- if $app.chart }}
+  {{- $revision = required "external chart version is required" $app.version }}
+{{- else }}
+  {{- $revision = required "revision must be a published Git commit SHA" $.Values.revision }}
+  {{- if not (regexMatch "^[a-f0-9]{40}$" $revision) }}
+    {{- fail "revision must be a full Git commit SHA" }}
+  {{- end }}
+{{- end }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Values.argo.namespace }}
+  labels:
+    app.kubernetes.io/part-of: bv-migration
+spec:
+  project: {{ $.Values.argo.project }}
+  destination:
+    server: {{ $.Values.argo.destinationServer }}
+    namespace: {{ required "an application namespace is required" $app.namespace }}
+  source:
+    {{- if $app.chart }}
+    repoURL: {{ required "an external chart repository is required" $app.repository }}
+    chart: {{ $app.chart }}
+    {{- else }}
+    repoURL: {{ $.Values.argo.repoURL }}
+    path: {{ required "an application source path is required" $app.path }}
+    {{- end }}
+    targetRevision: {{ $revision | quote }}
+    {{- if $app.manifest }}
+    directory:
+      include: {{ $app.manifest | quote }}
+    {{- else }}
+    helm:
+      {{- with $app.values }}
+      valuesObject:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - FailOnSharedResource=true
+      - PruneLast=true
+{{- end }}
+{{- end }}
+{{- end }}

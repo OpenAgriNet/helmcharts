@@ -1,3 +1,4 @@
+{{- if not .Values.cronJob.enabled }}
 {{- if .Values.ingress.enabled -}}
 apiVersion: {{ include "common.ingress.apiVersion" . }}
 kind: Ingress
@@ -38,4 +39,5 @@ spec:
                   number: {{ $.Values.service.port }}
           {{- end }}
     {{- end }}
+{{- end }}
 {{- end }}

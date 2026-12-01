@@ -1,0 +1,50 @@
+# Copy to bv-dev.local.yaml. Fill with non-secret config only.
+# Set enabled: true only on the Applications to render.
+revision: ""
+applications:
+  bv-migration-secrets:
+    enabled: false
+  bv-shared-postgresql:
+    enabled: false
+    values:
+      imageCatalog:
+        # PostgreSQL 18.6 image tested on the bv-dev amd64 nodes.
+        images:
+          - major: 18
+            image: dhi.io/pgvector@sha256:643ff3ef3f87fc187dddba6760ea57daab4c4e5336073ed048cb68a00d2782be
+      cluster:
+        imagePullSecrets: []
+  bv-knowledge-provider:
+    enabled: false
+    values:
+      api:
+        image: &knowledgeProviderImage
+          digest: ""
+          pullSecrets: []
+        keycloak:
+          url: ""
+          issuerUrl: ""
+          audience: ""
+          realm: ""
+          clientId: ""
+          consoleRedirectUri: ""
+        objectStore: &rehearsalStore
+          endpoint: ""
+          bucket: ""
+          region: ""
+      worker:
+        image: *knowledgeProviderImage
+        objectStore: *rehearsalStore
+      ui:
+        image:
+          digest: ""
+          pullSecrets: []
+  bv-photon:
+    enabled: false
+    values:
+      image:
+        digest: sha256:2ff96da7a1ae961a666385915dea7f85fd67222ce6505c5c49ab7298e0fcec7b
+        pullSecrets: []
+      index:
+        image:
+          digest: sha256:a8f33a59eb50691e2c7cafb882b9ab8b7b0337c77efbee0ead459c0a2809539d

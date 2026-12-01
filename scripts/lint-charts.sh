@@ -44,6 +44,11 @@ for dir in charts/*/; do
 done
 
 for chart_dir in "${chart_dirs[@]}"; do
+  # Reviewed DHI copies carry their own dependencies. Check them with the
+  # migration profile and preserve the upstream source tree as extracted.
+  if grep -q '^  dhi[.]docker[.]com/helm[.]images:' "$chart_dir/Chart.yaml"; then
+    continue
+  fi
 
   name="$(basename "$chart_dir")"
   chart_type="$(helm show chart "$chart_dir" 2>/dev/null | awk '/^type:/ {print $2}')"

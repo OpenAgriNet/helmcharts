@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefix to your service name as before — the `common.*` includes in the helper
   bodies stay untouched.
 
+## [0.3.0] - 2026-11-27
+
+- Support an optional CronJob, container command and arguments, and pod volume mounts. Deployment and Service behavior retain their current defaults.
+
 ## [0.2.0] - 2026-08-31
 
 ### Removed

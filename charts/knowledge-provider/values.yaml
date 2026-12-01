@@ -1,0 +1,13 @@
+# All workload switches are opt-in. Set per-component registry, digest and
+# configuration before enabling a component.
+api:
+  enabled: false
+  waitFor: {enabled: false}
+  fullnameOverride: knowledge-provider-api
+worker:
+  enabled: false
+  waitFor: {enabled: false}
+  fullnameOverride: knowledge-provider-worker
+ui:
+  enabled: false
+  fullnameOverride: knowledge-provider-ui

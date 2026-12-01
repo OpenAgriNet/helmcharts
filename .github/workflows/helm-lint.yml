@@ -5,6 +5,8 @@ on:
     paths:
       - 'charts/**'
       - 'scripts/lint-charts.sh'
+      - 'config/migration/**'
+      - 'scripts/validate-bv-migration.sh'
       - '.github/workflows/helm-lint.yml'
   push:
     branches:
@@ -13,6 +15,8 @@ on:
     paths:
       - 'charts/**'
       - 'scripts/lint-charts.sh'
+      - 'config/migration/**'
+      - 'scripts/validate-bv-migration.sh'
       - '.github/workflows/helm-lint.yml'
 
 jobs:
@@ -30,3 +34,5 @@ jobs:
 
       - name: Lint and render all charts
         run: ./scripts/lint-charts.sh
+      - name: Check Bharat Vistaar rehearsal manifests
+        run: ./scripts/validate-bv-migration.sh

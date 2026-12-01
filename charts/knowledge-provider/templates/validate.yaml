@@ -1,0 +1,22 @@
+{{- with .Values.orchestration }}
+  {{- if .enabled }}{{ fail "Deploy Temporal as a separate release and set api.temporal and worker.temporal." }}{{ end }}
+{{- end }}
+{{- with .Values.vector }}
+  {{- if .enabled }}{{ fail "Deploy Qdrant as a separate release and set api.vectorStore and worker.vectorStore." }}{{ end }}
+{{- end }}
+{{- range $name := list "api" "worker" "ui" }}
+  {{- $component := index $.Values $name }}
+  {{- if $component.enabled }}
+    {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" ($component.image.digest | default "")) }}
+      {{- fail (printf "%s.image.digest must pin the enabled component image" $name) }}
+    {{- end }}
+    {{- if and (hasKey $component "waitFor") $component.waitFor.enabled }}
+      {{- fail (printf "%s.waitFor.enabled must be false; this init container only supports a tag. Verify dependencies before scaling up." $name) }}
+    {{- end }}
+    {{- range $component.extraInitContainers }}
+      {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (.image | default "")) }}
+        {{- fail (printf "extra init containers for %s need a pinned image digest" $name) }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}

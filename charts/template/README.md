@@ -2,9 +2,7 @@
 
 The **reference / starter** Helm chart for OpenAgriNet (OAN) services.
 
-`template` is a complete, working example of an OAN service chart built on
-the [`common`](../common) library chart. It is meant to be **copied and
-adapted** — not installed as-is.
+`template` defines the shared Deployment and Service used by the Bharat Vistaar migration profile. Set workload values to deploy it directly or copy it as the starting point for a service-specific chart.
 
 ## What it renders
 
@@ -12,12 +10,15 @@ adapted** — not installed as-is.
 |---|---|---|
 | Deployment | `templates/deployment.yaml` | Probes and resources always present; security contexts gated on `enabled` |
 | Service | `templates/service.yaml` | `ClusterIP` by default |
+| CronJob | `templates/cronjob.yaml` | Select with `cronJob.enabled`. A schedule is required and the job starts suspended by default. |
 | ServiceAccount | `templates/serviceaccount.yaml` | Created when `serviceAccount.enabled` |
 | ConfigMap | `templates/configmap.yaml` | Built from `envConfig`; checksum rolls pods on change |
 | Ingress | `templates/ingress.yaml` | Optional, off by default |
 
 Names, labels, image refs, probes, resources, and secret wiring all come from
 `common` helpers, so every chart derived from this template stays consistent.
+
+Set `command` and `args` to override the image entrypoint. Use `extraVolumes` and `extraVolumeMounts` for workload files. Deployments and CronJobs share these settings.
 
 ## How it depends on common
 

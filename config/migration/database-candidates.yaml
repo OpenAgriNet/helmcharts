@@ -1,0 +1,53 @@
+# Review worksheet. This file is not a Helm values overlay.
+# Never put connection strings or passwords here.
+databases:
+  - sourceDatabase: knowledge_provider
+    sourceCluster: knowledge-provider/knowledge-provider-db
+    target: knowledge_provider
+    owner: knowledge_provider
+    status: first-rehearsal
+  - sourceDatabase: temporal
+    sourceCluster: knowledge-provider/knowledge-provider-temporal-db
+    target: temporal
+    owner: temporal
+    status: first-rehearsal
+  - sourceDatabase: temporal_visibility
+    sourceCluster: knowledge-provider/knowledge-provider-temporal-db
+    target: temporal_visibility
+    owner: temporal
+    status: first-rehearsal
+  - sourceCluster: postgres/discovery-db
+    sourceDatabase: discovery
+    target: discovery
+    owner: discovery
+    extensions: [vector]
+    status: qualify-extension-and-16-to-18
+  - sourceCluster: postgres/postgres
+    sourceDatabase: registry
+    target: registry
+    owner: registry
+    status: qualify-TLS-capable-registry-build-and-confirm-seed-ownership
+  - sourceCluster: postgres/postgres
+    sourceDatabase: keycloak
+    target: registry_keycloak
+    owner: registry_keycloak
+    status: confirm-consumers
+  - sourceCluster: keycloak/keycloak-postgres
+    sourceDatabase: keycloak
+    target: keycloak
+    owner: keycloak
+    status: verify-realms-issuers-and-consumers
+  - sourceCluster: langfuse/langfuse-db
+    sourceDatabase: langfuse
+    target: langfuse
+    owner: langfuse
+    status: verify-16-to-18-schema-migrations-and-capacity
+  - sourceCluster: sandbox SQL VM
+    target: vistaar_telemetry
+    owner: vistaar_telemetry
+    status: source-database-name-grants-and-ingest-owners-pending
+  - sourceCluster: sandbox SQL VM
+    sourceDatabase: imd_agromet
+    target: imd_agromet
+    owner: imd_agromet
+    status: excluded-from-mausamgram-profile

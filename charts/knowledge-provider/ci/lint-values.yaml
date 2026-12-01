@@ -1,0 +1,20 @@
+api:
+  enabled: true
+  replicaCount: 0
+  waitFor: {enabled: false}
+  image:
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  runtimeProfile: local
+  keycloak:
+    authDisabled: true
+worker:
+  enabled: true
+  replicaCount: 0
+  waitFor: {enabled: false}
+  image:
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+ui:
+  enabled: true
+  replicaCount: 0
+  image:
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
