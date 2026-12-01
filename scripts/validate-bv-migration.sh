@@ -46,6 +46,10 @@ secrets="$tmp/bv-migration-secrets"
 [[ $(yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "kp-rehearsal-db") | .spec.target.template.type' "$secrets") == kubernetes.io/basic-auth ]]
 [[ $(yq -N 'select(.kind == "Deployment") | .spec.replicas' "$kp" | sort -u) == 0 ]]
 [[ $(yq -N 'select(.kind == "Deployment") | .metadata.name' "$kp" | sort) == $'knowledge-provider-api\nknowledge-provider-ui\nknowledge-provider-worker' ]]
+backend_images=$(yq -N 'select(.kind == "Deployment" and (.metadata.name == "knowledge-provider-api" or .metadata.name == "knowledge-provider-worker")) | .spec.template.spec.containers[0].image' "$kp" | sort -u)
+[[ "$backend_images" =~ ^ghcr[.]io/openagrinet/knowledge-provider@sha256:[a-f0-9]{64}$ ]]
+[[ $(yq -N 'select(.kind == "Deployment" and .metadata.name == "knowledge-provider-worker") | .spec.template.spec.containers[0].command | join(" ")' "$kp") == 'python -m pipeline.worker' ]]
+
 [[ $(yq -N 'select(.kind == "Deployment" and .metadata.name == "knowledge-provider-api") | .spec.template.spec.containers[0].env[] | select(.name == "PGPASSWORD") | .valueFrom.secretKeyRef.name' "$kp") == kp-rehearsal-db ]]
 [[ $(yq -N 'select(.kind == "Deployment") | .spec.replicas' "$tmp/bv-photon") == 0 ]]
 # The fresh profile must keep platform dependencies outside the application.

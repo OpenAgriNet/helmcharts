@@ -12,9 +12,9 @@ applications:
   bv-knowledge-provider:
     enabled: true
     values:
+      backendImage: &image
+        digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
       api:
-        image: &image
-          digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
         keycloak:
           url: https://id.fixtures.invalid
           audience: knowledge-provider
@@ -22,7 +22,6 @@ applications:
           endpoint: https://objects.fixtures.invalid
           bucket: rehearsal-fixture
       worker:
-        image: *image
         objectStore: *store
       ui:
         image: *image

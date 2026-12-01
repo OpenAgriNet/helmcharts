@@ -127,12 +127,8 @@ the CNPG Clusters, `keycloak` the identity provider, `registry` the registry,
 and `discovery` its own service. Services reach their database by FQDN.
 
 ```bash
-# 1. Database cluster, in `postgres`. Creates BOTH databases - `registry` via
-#    bootstrap.initdb, `keycloak` via a CNPG Database object - each owned by its
-#    own role. Nothing else lives here: one namespace to give a DBA, and one
-#    place where `get secrets` reaches database credentials.
-helm install postgres charts/postgresql-cnpg \
-  -n postgres -f charts/postgresql-cnpg/examples/postgres.dev.yaml
+# 1. Provision the registry and keycloak databases with separate owners.
+#    Use the database cluster and access grants approved for this environment.
 
 # 2. Secrets, before anything that reads them.
 #

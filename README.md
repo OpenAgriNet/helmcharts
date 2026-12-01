@@ -8,14 +8,14 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 |---|---|---|
 | [`common`](charts/common) | library | Shared template helpers — names, labels, image refs, probes, resources, service account, env config, dependency waits. Renders nothing; never installed directly. |
 | [`template`](charts/template) | application | Complete, working starter chart built on `common`. Copy it to bootstrap a service chart. |
-| [`postgresql-cnpg`](charts/postgresql-cnpg) | application | CloudNativePG-managed PostgreSQL cluster. One release per database. Requires the CNPG operator. |
+| [Shared PostgreSQL](config/migration/fresh-cluster.md) | application | Upstream CNPG cluster chart with a DHI PostgreSQL image. The rehearsal provisions workload databases and roles separately. |
 | [`postgresql-migration`](charts/postgresql-migration) | application | Flyway migrations as a Job. Creates the per-service databases and applies versioned SQL. |
 | [`qdrant`](charts/qdrant) | application | Single-node Qdrant — shared vector-index infrastructure. Currently used by `knowledge-provider` as its DEV vector store. |
 | [`minio`](charts/minio) | application | Single-node MinIO — shared blob-storage infrastructure. Currently used by `knowledge-provider`. |
 | [`redis`](charts/redis) | application | Single-pod Redis, in memory only, password required — form-session state for `decision-support-system`. Restarts empty by design; no HA, no persistence. |
 | [`keycloak`](charts/keycloak) | application | Auth for the registry, on the Sunbird RC Keycloak image. Imports the realm the registry expects. |
-| [`registry`](charts/registry) | application | The OAN participant registry, on Sunbird RC core. Needs `postgresql-cnpg` and `keycloak`. |
-| [`discovery`](charts/discovery) | application | The OAN Beckn discover-and-publish service. Needs `postgresql-cnpg` **with pgvector**. |
+| [`registry`](charts/registry) | application | The OAN participant registry, on Sunbird RC core. Needs PostgreSQL and Keycloak. |
+| [`discovery`](charts/discovery) | application | The OAN Beckn discover-and-publish service. Needs PostgreSQL with pgvector. |
 | [`adapter-service`](charts/adapter-service) | application | The OAN Beckn adapters. One chart, installed once per `role` — `provider`, `network` or `experience`. Needs `registry`. |
 | [`kong`](charts/kong) | application | Kong — the cluster's API gateway and ingress controller, in one release. The official `kong` chart 3.2.0 committed whole and unmodified. Per-environment configuration lives in `config/<env>/`. |
 | [`registry-seed`](charts/registry-seed) | application | Seeds the registry — adapter identities, upstreams, capability bindings and schemas — as a re-runnable Job. Reports the key osid each adapter needs. |
@@ -36,7 +36,6 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 charts/
 ├── common/          # library chart — shared helpers
 ├── template/        # starter chart — copy this to build a service chart
-├── postgresql-cnpg/     # data store
 ├── postgresql-migration/# schema migrations (Flyway Job)
 ├── qdrant/               # shared vector-index infrastructure
 ├── minio/                # shared blob-storage infrastructure
@@ -69,12 +68,9 @@ helpers apply.
 
 ## The registry stack
 
-Three charts, deployed in this order — the ordering is not optional:
+Prepare PostgreSQL databases and owners for Registry and Keycloak before installing the charts. The [fresh-cluster profile](config/migration/fresh-cluster.md) provides the shared PostgreSQL infrastructure. Database ownership and grants for these two services are provisioned separately.
 
 ```bash
-# 1. Database cluster. Creates BOTH databases: `registry` via bootstrap.initdb
-#    and `keycloak` via a CNPG Database object, each owned by its own role.
-helm install postgres charts/postgresql-cnpg -n postgres -f charts/postgresql-cnpg/examples/postgres.dev.yaml
 # 2. Secrets, before anything that reads them. One Secret per value, pulled from
 #    OpenBao and mirrored where a second namespace needs it (see Secrets below):
 #      ./scripts/secrets.sh dev generate && ./scripts/secrets.sh dev push
@@ -88,8 +84,7 @@ helm install registry    charts/registry        -n registry -f charts/registry/e
 helm install registry-seed charts/registry-seed -n registry -f my-seed-values.yaml
 ```
 
-`postgresql-migration` is deliberately not in that list: both databases come from
-the cluster chart, and Sunbird RC and Keycloak each manage their own schema, so
+`postgresql-migration` is deliberately not in that list: both databases already exist, and Sunbird RC and Keycloak each manage their own schema, so
 there is nothing for Flyway to apply yet. It joins the flow when OAN adds schemas
 of its own.
 
@@ -101,15 +96,9 @@ README documents where it deliberately deviates and why. Full walkthrough:
 
 ## The discovery service
 
-Two charts, and one prerequisite that is easy to miss:
+Provision a PostgreSQL database with pgvector and enable the `vector` extension using an administrator. Use a dedicated Discovery login and configure the connection in the release values.
 
 ```bash
-# 1. Its own database — pgvector on PostgreSQL 16, with the `vector` extension
-#    created at bootstrap. Both are required: no stock CNPG operand image has
-#    pgvector, and `vector` is not a trusted extension, so the owner the service
-#    connects as cannot create it itself.
-helm install discovery-db charts/postgresql-cnpg -n postgres -f charts/postgresql-cnpg/examples/discovery-db.dev.yaml
-# 2. The service
 helm install discovery    charts/discovery       -n discovery -f charts/discovery/examples/discovery.dev.yaml
 ```
 

@@ -2,23 +2,9 @@ apiVersion: v2
 name: knowledge-provider
 description: Knowledge Provider API, worker, and UI with external PostgreSQL, Temporal and Qdrant
 type: application
-version: 0.3.0
+version: 0.4.0
+appVersion: "latest"
 dependencies:
   - name: common
     version: 0.2.x
     repository: file://../common
-  - name: knowledge-provider-api
-    alias: api
-    version: 0.4.0
-    repository: file://components/api
-    condition: api.enabled
-  - name: knowledge-provider-worker
-    alias: worker
-    version: 0.4.0
-    repository: file://components/worker
-    condition: worker.enabled
-  - name: knowledge-provider-ui
-    alias: ui
-    version: 0.2.0
-    repository: file://components/ui
-    condition: ui.enabled

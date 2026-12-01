@@ -20,7 +20,7 @@ The application addresses assume Kubernetes uses `cluster.local`. Adjust them to
 ## Prepare the cluster
 
 1. Have the cluster owner supply a dedicated kubeconfig and context. To install from the local checkout, use `scripts/deploy-bv-rehearsal.sh` with the commands in the migration runbook. Use the Argo steps below if the rollout will be managed through Git. Check the exact target with `kubectl --kubeconfig "$REHEARSAL_KUBECONFIG" config current-context`. Prepare amd64 nodes, a `gp3` StorageClass, and connectivity to the chart repositories, image registries, test object store, and identity issuer. Choose the storage and node sizes for a single-Pod database and small test workloads.
-2. Precreate the namespaces in the table. Through the approved dev secret mechanism, supply the `dhi-pull-secret` registry Secret in every namespace with DHI images. Supply any Git or application registry credentials separately. Use a test bucket and a dedicated realm and client on the existing Keycloak. Set the Knowledge Provider issuer, audience, redirect URI, and bucket in a local values file. Pin the Knowledge Provider application images to reviewed digests.
+2. Precreate the namespaces in the table. Through the approved dev secret mechanism, supply the `dhi-pull-secret` registry Secret in every namespace with DHI images. Supply any Git or application registry credentials separately. Use a test bucket and a dedicated realm and client on the existing Keycloak. Set the Knowledge Provider issuer, audience, redirect URI, and bucket in a local values file. Set one `backendImage.digest` for the Knowledge Provider API and worker and set `ui.image.digest` for its UI.
 3. Install the pinned Argo CD chart. Register `dhi.io` as a Helm repository with OCI enabled. It supplies the three DHI charts synced by Argo CD. Use the same kubeconfig and context for Helm and kubectl.
    ```bash
    helm upgrade --install argocd charts/argocd \
@@ -77,6 +77,6 @@ Retire an old chart path after its replacement passes the rehearsal, all consume
 |---|---|
 | `charts/knowledge-provider-temporal` | Move workflow consumers to DHI Temporal. The consolidated Knowledge Provider chart uses the separate DHI Temporal release in both rehearsal profiles. The existing release continues to resolve the legacy chart on its current Argo source branch. |
 | `charts/redis` | Move Redis consumers and verify whether any cache contents or queued work need to be migrated. |
-| `charts/postgresql-cnpg` | Move each database consumer after a restore rehearsal and keep the original clusters available for rollback. |
-| `charts/knowledge-provider-api`, `-worker`, and `-ui` | Retire the old standalone releases after cutover. Their source now lives under `charts/knowledge-provider/components/` on the rehearsal branch. |
+| Legacy `charts/postgresql-cnpg` | Removed from this rehearsal branch. Existing Applications retain their original source revision. Move each consumer after a restore rehearsal and keep the old clusters available for rollback. |
+| `charts/knowledge-provider-api`, `-worker`, and `-ui` | Retire the old standalone releases after cutover. The consolidated chart owns these workload templates on the rehearsal branch. |
 | `charts/postgresql-migration` | Retain the existing Registry and Keycloak schema migrations. The new provisioning script creates databases, roles, and grants. |
