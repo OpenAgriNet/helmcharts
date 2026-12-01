@@ -9,6 +9,12 @@ __PROVIDER_CONFIG__ Grievance
                 authScheme: header
                 headerName: apiKey
                 headerValueEnv: AIF_API_KEY
+                # AIF puts its refusals in the status line: a wrong OTP is 400, an
+                # unknown beneficiary 404, each with the reason in Message. Without
+                # these the body never reaches init.yaml, which already has the
+                # farmer-readable answer, and an outage is reported instead. 401 is
+                # our own apiKey being refused, which is an outage, so it stays out.
+                answerStatuses: "400,404"
               # The bearer is the farmer's, bought on init when they answer the
               # OTP and spent on every status call until it expires. Held in
               # the cache against the transaction, never returned on the wire.
