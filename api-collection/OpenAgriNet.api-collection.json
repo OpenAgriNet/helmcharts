@@ -4023,7 +4023,7 @@
                       "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                       "const a = pm.response.json().message.contract.commitments[0].commitmentAttributes;",
                       "pm.test('a status came back', () => pm.expect(a.application.status.name).to.be.a('string'));",
-                      "pm.test('the answer names the application asked about', () => pm.expect(String(a.loanApplicationNumber)).to.eql(pm.collectionVariables.get('aif-loan-number')));"
+                      "pm.test('the answer names the application asked about', () => pm.expect(String(a.loanApplicationNumber)).to.eql(pm.variables.get('aif-loan-number')));"
                     ]
                   }
                 }
