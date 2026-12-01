@@ -14,3 +14,6 @@
                 tokenResponseField: token
                 queryName: token
                 tokenTtl: 10m
+                # Agmarknet answers a day with no prices as HTTP 400; passed to the
+                # mapping so the farmer hears "no data", not "service down".
+                answerStatuses: "400"
