@@ -14,10 +14,9 @@ metadata:
   labels:
     {{- include "federation.labels" $ | nindent 4 }}
   annotations:
-    {{- toYaml $.Values.job.annotations | nindent 4 }}
-    # After publish: admission reads the OTHER network's documents, but a pair
-    # only works once both have published, and ours should exist first.
-    helm.sh/hook-weight: "10"
+    {{- /* Admission comes after the publish hook. Set the weight once. */}}
+    {{- $annotations := merge (dict "helm.sh/hook-weight" "10") ($.Values.job.annotations | default dict) }}
+    {{- toYaml $annotations | nindent 4 }}
 spec:
   backoffLimit: {{ $.Values.job.backoffLimit }}
   ttlSecondsAfterFinished: {{ $.Values.job.ttlSecondsAfterFinished }}

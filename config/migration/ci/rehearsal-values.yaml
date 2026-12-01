@@ -1,0 +1,38 @@
+revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+applications:
+  bv-migration-secrets:
+    enabled: true
+  bv-shared-postgresql:
+    enabled: true
+    values:
+      imageCatalog:
+        images:
+          - major: 18
+            image: dhi.io/pgvector@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  bv-knowledge-provider:
+    enabled: true
+    values:
+      api:
+        image: &image
+          digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+        keycloak:
+          url: https://id.fixtures.invalid
+          audience: knowledge-provider
+        objectStore: &store
+          endpoint: https://objects.fixtures.invalid
+          bucket: rehearsal-fixture
+      worker:
+        image: *image
+        objectStore: *store
+      ui:
+        image: *image
+  bv-photon:
+    enabled: true
+    values:
+      image:
+        digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+      index:
+        image:
+          digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+  bharat-oan-api:
+    enabled: true

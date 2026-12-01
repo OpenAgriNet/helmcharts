@@ -1,0 +1,35 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: oan-shared-postgres-knowledge-provider
+  namespace: bv-migration-db
+spec:
+  cluster:
+    name: oan-shared-postgres
+  name: knowledge_provider
+  login: true
+  superuser: false
+  createdb: false
+  createrole: false
+  connectionLimit: 32
+  databaseRoleReclaimPolicy: retain
+  passwordSecret:
+    name: kp-rehearsal-db
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: oan-shared-postgres-temporal
+  namespace: bv-migration-db
+spec:
+  cluster:
+    name: oan-shared-postgres
+  name: temporal
+  login: true
+  superuser: false
+  createdb: false
+  createrole: false
+  connectionLimit: 24
+  databaseRoleReclaimPolicy: retain
+  passwordSecret:
+    name: kp-rehearsal-temporal-db

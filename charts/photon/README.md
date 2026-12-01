@@ -39,24 +39,26 @@ curl 'http://localhost:2322/api?q=Pune&limit=1'
 |---|---|---|
 | `photon.version` | `1.3.0` | The Photon release; the jar comes from its GitHub release unless `photon.jarUrl` is set. Photon 1.x reads only the `1.0` index format |
 | `photon.indexUrl` | India, from GraphHopper's mirror | Any `photon-db-*-1.0-latest.tar.bz2`. Changing it re-downloads on the next start |
+| `photon.jarSha256`, `photon.indexSha256` | empty | SHA-256 checks for approved artifacts. The checksum is optional. |
 | `photon.extraArgs` | `[]` | Extra `serve` arguments, e.g. `-max-results`, `-default-language` |
 | `javaOpts` | `-XX:MaxRAMPercentage=75` | `JAVA_TOOL_OPTIONS`; sizes the heap from the memory limit |
 | `persistence.size` | `10Gi` | India extracts to a few GB. A continent or the planet needs far more; measure first |
 | `resources` | 250m / 1Gi request, 1 / 2Gi limit | Measure under real lookups |
 | `image.*` | `eclipse-temurin:21-jre` | The JRE the jar runs on; `appVersion` is this tag |
-| `index.image.*` | `alpine:3.20` | The download step |
+| `index.image.*` | `alpine:3.20` | Image for the download and extract step. Set `index.image.digest` to pin it. |
+| `index.downloader` | `wget` | Set to `python` with an image that provides Python 3.13, TLS, and bzip2 support. |
 
 The download needs egress to `github.com` (the jar) and
 `download1.graphhopper.com` (the index).
 
 ## How the download decides
 
-The `index` init container keeps a `.index-ready` marker holding the URL of
+The `index` init container keeps a `.index-ready` marker holding the URL and any configured SHA-256 of
 the index that finished downloading:
 
-- the jar is fetched only when it is not already in the volume;
+- the jar is reused when it exists and matches the configured checksum, if any;
 - the index is fetched when the marker is missing (a first start, or a
-  download cut short) or names a different URL;
+  download cut short) or names a different URL or checksum;
 - a failed download exits non-zero and writes no marker, so Kubernetes
   retries the init container and the next attempt starts clean.
 

@@ -1,0 +1,250 @@
+revision: ""
+localRelease: ""
+argo:
+  namespace: argocd
+  project: default
+  destinationServer: https://kubernetes.default.svc
+  repoURL: https://github.com/OpenAgriNet/helmcharts.git
+
+applications:
+  bv-migration-secrets:
+    enabled: false
+    path: charts/openbao-secrets
+    namespace: external-secrets
+    values:
+      prefix: oan/dev/bv-migration
+      secrets:
+        - name: kp-rehearsal-db
+          type: kubernetes.io/basic-auth
+          namespaces: [bv-migration-db, bv-migration-kp]
+        - name: kp-rehearsal-temporal-db
+          type: kubernetes.io/basic-auth
+          namespaces: [bv-migration-db, bv-migration-temporal]
+        - name: kp-rehearsal-object-store
+          namespaces: [bv-migration-kp]
+        - name: kp-rehearsal-vector
+          namespaces: [bv-migration-kp, bv-migration-vector]
+        - name: kp-rehearsal-keycloak-client
+          namespaces: [bv-migration-kp]
+        - name: kp-rehearsal-provider-keys
+          namespaces: [bv-migration-kp]
+  bv-shared-postgresql:
+    enabled: false
+    repository: https://cloudnative-pg.github.io/charts
+    chart: cluster
+    version: 0.9.0
+    namespace: bv-migration-db
+    values:
+      fullnameOverride: oan-shared-postgres
+      version:
+        postgresql: "18"
+      imageCatalog:
+        images: []
+      cluster:
+        instances: 1
+        enableSuperuserAccess: false
+        # Make the chart's default bootstrap explicit for the CNPG CRD.
+        initdb: {database: app, owner: app}
+        postgresUID: 70
+        postgresGID: 70
+        annotations:
+          argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+        storage:
+          size: 60Gi
+          storageClass: gp3
+        walStorage:
+          enabled: true
+          size: 8Gi
+          storageClass: gp3
+        resources:
+          requests: {cpu: "2", memory: 4Gi}
+          limits: {memory: 8Gi}
+        postgresql:
+          parameters:
+            max_connections: "120"
+          pg_hba:
+            - "hostnossl all all all reject"
+            - "hostssl all all all scram-sha-256"
+  bv-dhi-temporal:
+    enabled: false
+    repository: dhi.io
+    chart: temporalio-chart
+    localPath: charts/temporalio
+    version: "1.8.0"
+    namespace: bv-migration-temporal
+    values:
+      fullnameOverride: bv-temporal
+      imagePullSecrets: [{name: dhi-pull-secret}]
+      server:
+        replicaCount: 1
+        config:
+          persistence:
+            defaultStore: default
+            visibilityStore: visibility
+            datastores:
+              default:
+                sql: &temporalSQL
+                  pluginName: postgres12
+                  driverName: postgres12
+                  databaseName: temporal
+                  connectAddr: oan-shared-postgres-rw.bv-migration-db.svc.cluster.local:5432
+                  connectProtocol: tcp
+                  user: temporal
+                  existingSecret: kp-rehearsal-temporal-db
+                  secretKey: password
+                  createDatabase: false
+                  manageSchema: true
+                  maxConns: 2
+                  maxIdleConns: 1
+                  tls:
+                    enabled: true
+                    # The isolated rehearsal uses the CNPG-generated CA.
+                    enableHostVerification: false
+              visibility:
+                sql:
+                  <<: *temporalSQL
+                  databaseName: temporal_visibility
+          namespaces:
+            create: true
+            namespace:
+              - name: default
+                retention: 3d
+      schema:
+        backoffLimit: 3
+        activeDeadlineSeconds: 600
+      web: {enabled: false}
+  bv-dhi-qdrant:
+    enabled: false
+    path: charts/qdrant
+    namespace: bv-migration-vector
+    values:
+      fullnameOverride: bv-qdrant
+      image:
+        registry: dhi.io
+        repository: qdrant
+        tag: "1.20.2-debian13"
+        digest: sha256:c3af5e221874b2604b02a4792b6f8d0a4b59903a6353edee936c34b16353badd
+        pullSecrets: [dhi-pull-secret]
+      persistence:
+        storageClassName: gp3
+      podSecurityContext:
+        enabled: true
+        fsGroup: 65532
+        runAsUser: 65532
+        runAsGroup: 65532
+      securityContext:
+        enabled: true
+        runAsUser: 65532
+      apiKeySecret: {name: kp-rehearsal-vector, key: api-key}
+  bv-knowledge-provider:
+    enabled: false
+    path: charts/knowledge-provider
+    namespace: bv-migration-kp
+    values:
+      api:
+        enabled: true
+        replicaCount: 0
+        waitFor: {enabled: false}
+        temporal: &kpTemporal
+          host: bv-temporal-frontend.bv-migration-temporal.svc.cluster.local
+          port: 7233
+        vectorStore: &kpVector
+          host: bv-qdrant.bv-migration-vector.svc.cluster.local
+          port: 6333
+        database: &kpDatabase
+          host: oan-shared-postgres-rw.bv-migration-db.svc.cluster.local
+          sslmode: require
+          passwordSecret: {name: kp-rehearsal-db, key: password}
+        objectStore: &objectStore
+          endpoint: ""
+          bucket: ""
+        secretEnv:
+          <<: &kpSecrets
+            AWS_ACCESS_KEY_ID: {name: kp-rehearsal-object-store, key: AWS_ACCESS_KEY_ID}
+            AWS_SECRET_ACCESS_KEY: {name: kp-rehearsal-object-store, key: AWS_SECRET_ACCESS_KEY}
+            VECTOR_DB_API_KEY: {name: kp-rehearsal-vector, key: api-key, optional: false}
+            EMBEDDING_API_KEY: {name: kp-rehearsal-provider-keys, key: embedding-api-key}
+            HF_TOKEN: {name: kp-rehearsal-provider-keys, key: hf-token}
+            MISTRAL_API_KEY: {name: kp-rehearsal-provider-keys, key: mistral-api-key}
+            AGRINET_GEMMA_API_KEY: {name: kp-rehearsal-provider-keys, key: gemma-api-key}
+            TRANSLATION_API_KEY: {name: kp-rehearsal-provider-keys, key: translation-api-key}
+            VLLM_API_KEY: {name: kp-rehearsal-provider-keys, key: vllm-api-key}
+          KEYCLOAK_CLIENT_SECRET: {name: kp-rehearsal-keycloak-client, key: client-secret, optional: false}
+        persistence:
+          hfCache: {enabled: true}
+      worker:
+        enabled: true
+        replicaCount: 0
+        waitFor: {enabled: false}
+        temporal: *kpTemporal
+        vectorStore: *kpVector
+        database: *kpDatabase
+        objectStore: *objectStore
+        secretEnv: *kpSecrets
+        persistence:
+          hfCache: {enabled: true}
+      ui:
+        enabled: true
+        replicaCount: 0
+  bv-photon:
+    enabled: false
+    path: charts/photon
+    namespace: bv-migration-geo
+    values:
+      replicaCount: 0
+      photon:
+        jarSha256: a89707c0045e4807b2a1180e132e68e108d998709f48b6c94b98a6e281f571a5
+        # GraphHopper's India dump last modified 2026-11-24 at 16:37 UTC.
+        indexSha256: 0e39d50263e99bc830288ea543efc772ee206c67b526cb41c09c158ffc816c38
+      image:
+        registry: dhi.io
+        repository: eclipse-temurin
+        tag: "21.0.12.1-alpine3.23"
+      index:
+        downloader: python
+        image:
+          registry: dhi.io
+          repository: python
+          tag: "3.13"
+      persistence:
+        storageClassName: gp3
+      podSecurityContext:
+        enabled: true
+
+  # Existing raw manifests can be adopted once ownership and live diff are
+  # reviewed. Do not point these applications at the rehearsal namespaces.
+  bharat-oan-api:
+    enabled: false
+    path: manifests
+    manifest: bharat-oan-api.yaml
+    namespace: bharat-oan-api
+  oan-ui:
+    enabled: false
+    path: manifests
+    manifest: oan-ui.yaml
+    namespace: oan-ui
+  mock-aif:
+    enabled: false
+    path: manifests
+    manifest: mock-aif.yaml
+    namespace: mock-aif
+  mock-kcc:
+    enabled: false
+    path: manifests
+    manifest: mock-kcc.yaml
+    namespace: mock-kcc
+  mock-khc:
+    enabled: false
+    path: manifests
+    manifest: mock-khc.yaml
+    namespace: mock-khc
+  mock-pmfby:
+    enabled: false
+    path: manifests
+    manifest: mock-pmfby.yaml
+    namespace: mock-pmfby
+  mock-pmkisan:
+    enabled: false
+    path: manifests
+    manifest: mock-pmkisan.yaml
+    namespace: mock-pmkisan

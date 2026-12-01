@@ -1,0 +1,199 @@
+# Apply after fresh-cluster.example.yaml. Supply a qualified digest before enabling each entry.
+applications:
+  bv-bharat-oan-api:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-bharat-oan-api
+      envConfig: {SERVICE_NAME: "bv-bharat-oan-api"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/bharat-oan-api, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8000, targetPort: 8000}
+      livenessProbe: &tcpLive {httpGet: null, tcpSocket: {port: http}}
+      readinessProbe: &tcpReady {httpGet: null, tcpSocket: {port: http}}
+      envFromSecrets: [bv-bharat-oan-api-env]
+      extraEnv:
+        - {name: JWT_PUBLIC_KEY_PATH, value: /etc/bharat-oan-api/keys/jwt_public_key.pem}
+        - {name: JWT_PRIVATE_KEY_PATH, value: /etc/bharat-oan-api/keys/private_key.pem}
+        - {name: RESOLVER_URL, value: ""}
+        - {name: RESOLVER_CALLBACK_URL, value: ""}
+        - {name: IMD_DB_URL, value: ""}
+      extraVolumes:
+        - name: jwt-keys
+          secret: {secretName: bv-bharat-oan-api-keys}
+        - name: mausamgram-skills
+          configMap: {name: bv-bharat-mausamgram-skills}
+      extraVolumeMounts:
+        - {name: jwt-keys, mountPath: /etc/bharat-oan-api/keys, readOnly: true}
+        - {name: mausamgram-skills, mountPath: /app/assets/prompts/manifest.yaml, subPath: manifest.yaml, readOnly: true}
+  bv-bharat-voice:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-bharat-voice
+      envConfig: {SERVICE_NAME: "bv-bharat-voice"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/bh-voice-api, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8003, targetPort: 8003}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-bharat-voice-env]
+      extraEnv:
+        - {name: JWT_PUBLIC_KEY_PATH, value: /app/jwt_public_key.pem}
+      extraVolumes:
+        - name: jwt-public-key
+          secret: {secretName: bv-bharat-voice-keys}
+      extraVolumeMounts:
+        - {name: jwt-public-key, mountPath: /app/jwt_public_key.pem, subPath: jwt_public_key.pem, readOnly: true}
+  bv-oan-ui:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-oan-ui
+      envConfig: {SERVICE_NAME: "bv-oan-ui"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/oan-ui, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8001, targetPort: 8081}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+  bv-network-health:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-network-health
+      envConfig: {SERVICE_NAME: "bv-network-health"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/oan-network-health-api, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8002, targetPort: 8002}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-network-health-env]
+  bv-notification:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-notification
+      envConfig: {SERVICE_NAME: "bv-notification"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/oan-notification-service, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8082, targetPort: 8082}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-notification-env]
+  bv-telemetry-ingest:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-telemetry
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-telemetry-ingest
+      envConfig: {SERVICE_NAME: "bv-telemetry-ingest"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/telemetry-service, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8181, targetPort: 8181}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-telemetry-ingest-env]
+  bv-telemetry-processor:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-telemetry
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-telemetry-processor
+      envConfig: {SERVICE_NAME: "bv-telemetry-processor"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/bh-oan-telemetry-processor, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 3333, targetPort: 3000}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-telemetry-processor-env]
+  bv-telemetry-query:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-telemetry
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-telemetry-query
+      envConfig: {SERVICE_NAME: "bv-telemetry-query"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/bh-oan-telemetry-service, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 3332, targetPort: 4000}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-telemetry-query-env]
+  bv-insight-dashboard:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-telemetry
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-insight-dashboard
+      envConfig: {SERVICE_NAME: "bv-insight-dashboard"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/bh-oan-telemetry-dashboard-app, pullSecrets: [ghcr-pull-secret]}
+      service: {port: 8881, targetPort: 8881}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+  bv-uptime-tracker:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    values:
+      fullnameOverride: bv-uptime-tracker
+      envConfig: {SERVICE_NAME: "bv-uptime-tracker"}
+      replicaCount: 0
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: asia-south1-docker.pkg.dev, repository: s-0-000236-99/moa-bharatvistaar-repo/watchtower-tracker, pullSecrets: [gar-pull-secret]}
+      service: {port: 3000, targetPort: 3000}
+      livenessProbe: *tcpLive
+      readinessProbe: *tcpReady
+      envFromSecrets: [bv-uptime-tracker-env]
+  bv-langfuse-tool-report:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    requireJobEntrypoint: true
+    values:
+      fullnameOverride: bv-langfuse-tool-report
+      envConfig: {SERVICE_NAME: "bv-langfuse-tool-report"}
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {registry: ghcr.io, repository: openagrinet/oan-langfuse-daily-tool-report, pullSecrets: [ghcr-pull-secret]}
+      envFromSecrets: [bv-langfuse-tool-report-env]
+      command: [node]
+      args: [index.js]
+      cronJob: &job {enabled: true, suspend: true, timeZone: Asia/Kolkata}
+  bv-langfuse-archive:
+    enabled: false
+    path: charts/template
+    namespace: bv-migration-services
+    requireImageDigest: true
+    requireJobEntrypoint: true
+    values:
+      fullnameOverride: bv-langfuse-archive
+      envConfig: {SERVICE_NAME: "bv-langfuse-archive"}
+      serviceAccount: {automountServiceAccountToken: false}
+      image: {pullSecrets: [ghcr-pull-secret]}
+      envFromSecrets: [bv-langfuse-archive-env]
+      cronJob: *job

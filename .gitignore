@@ -34,6 +34,12 @@ charts/**/Chart.lock
 !charts/litellm/Chart.lock
 *.tgz
 
+# Exact DHI source copies for the local Bharat Vistaar rehearsal.
+/charts/argocd/
+/charts/cloudnative-pg/
+/charts/dhi-redis/
+/charts/temporalio/
+
 # Rendered output
 rendered/
 
@@ -83,6 +89,8 @@ secrets/
 # Real environments stay local; config/example/ is the template for them.
 config/*/
 !config/example/
+!config/migration/
+config/migration/*.local.yaml
 !config/templates/
 
 # Python bytecode
