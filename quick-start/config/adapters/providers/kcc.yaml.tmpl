@@ -51,10 +51,14 @@ __PROVIDER_CONFIG__ Grievance
                 sessionSendOn: status
                 sessionTokenField: requestID
                 sessionTtlField: expiresIn
-                # KCC says 300 seconds; these are the floor when it says
-                # nothing, and the slack that keeps a session from being spent
-                # in the second it expires.
-                sessionTtl: 5m
+                # The contract said 300 seconds. The provider answers
+                # "15 mins", which sessionTtlField cannot read as a number
+                # either, so this fallback is what actually governs the held
+                # requestID -- and at five minutes it threw away sessions KCC
+                # was still honouring, telling a farmer with a valid code to
+                # start again. Fifteen is what KCC states. Observed against
+                # the provider, 2026-12-02.
+                sessionTtl: 15m
                 sessionTtlMargin: 30s
                 # The session was bought for one mobile number. Without this a
                 # transaction id alone is enough to read another farmer's
