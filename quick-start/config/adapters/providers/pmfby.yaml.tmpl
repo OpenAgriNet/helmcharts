@@ -26,6 +26,33 @@ __PROVIDER_CONFIG__ Grievance
               # a header of its own rather than Authorization, which already
               # carries the service's own login token.
               "__PARTICIPANT_ID__|openagrinet:SchemeApplication":
+                # PMFBY runs two logins, and this capability is on the other
+                # one. The provider-level profile above is FGMS, which is
+                # right for /krphapi/FGMS/* and wrong for every NIC endpoint
+                # this binding calls: NIC wants the login at
+                # /api/v2/external/service/login, the token in a header named
+                # token rather than Authorization, and the OTP password beside
+                # it. Sent as FGMS, NIC answers 403 "unauthorised request".
+                # Observed against the provider, 2026-12-02.
+                # See docs/adr/0006-a-binding-may-carry-its-own-credential.md
+                authScheme: tokenHeader
+                tokenUrl: "__PMFBY_NIC_TOKEN_URL__"
+                # The fixed part of the login, as JSON rather than
+                # tokenExtraFields, because otp is a NUMBER: sent as the string
+                # "123456" PMFBY answers 200 with no token in it, which would
+                # read as the provider being down rather than as a bad login.
+                tokenRequestBody: '{"deviceType":"web","otp":123456}'
+                tokenUserField: mobile
+                tokenUserEnv: PMFBY_MOBILE
+                tokenSecretField: password
+                tokenSecretEnv: PMFBY_PASSWORD
+                tokenResponseField: data.token
+                # The login states no lifetime, so this is the whole of it.
+                tokenTtl: 1h
+                headerName: token
+                # Beside the token, not instead of it: NIC checks both.
+                extraHeaderName: password
+                extraHeaderValueEnv: PMFBY_OTP_PASSWORD
                 sessionKeyAt: "context.transactionId,context.transaction_id"
                 sessionCaptureOn: confirm
                 sessionSendOn: "status,select"
@@ -52,10 +79,25 @@ __PROVIDER_CONFIG__ Grievance
               # answered no OTP, or answered one for another number, is then
               # refused here rather than by a check in the tool.
               "__PARTICIPANT_ID__|openagrinet:Grievance":
+                # This capability spans both of PMFBY's systems. The OTP that
+                # opens a grievance is NIC's and is answered on the insurance
+                # binding's login; the grievance itself is filed and read on
+                # FGMS, which is the provider profile above. Without this the
+                # OTP calls go out as FGMS and PMFBY answers 403, so a farmer
+                # can read a ticket they already hold but can never file one.
+                # Only the credential is borrowed -- the host stays PMFBY's.
+                credentialFrom: "init=__PARTICIPANT_ID__|openagrinet:SchemeApplication,confirm=__PARTICIPANT_ID__|openagrinet:SchemeApplication"
                 sessionKeyAt: "context.transactionId,context.transaction_id"
                 sessionCaptureOn: confirm
                 sessionSendOn: support
-                sessionTokenField: data.farmerID
+                # verifyMobile answers {"status":true,"data":{"verified":true}}
+                # and no farmer id, so reading data.farmerID captured nothing
+                # and every filing was refused for want of a session. The
+                # filing call never wanted the id anyway -- what the gate is
+                # for is proving an OTP was answered, and data.verified is
+                # exactly that. Bound to the mobile below, so a session bought
+                # for one farmer cannot file for another.
+                sessionTokenField: data.verified
                 # PMFBY states no lifetime on verifyMobile. An hour, as KHC
                 # has it: long enough for a farmer to describe a problem,
                 # short enough that an abandoned verification does not stay
