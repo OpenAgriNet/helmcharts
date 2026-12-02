@@ -308,6 +308,8 @@ modules:
                 tokenResponseField: token
                 queryName: token
                 tokenTtl: 10m
+                # A day with no prices comes back as HTTP 400; pass it to the mapping as "no data".
+                answerStatuses: "400"
 
           - id: KnowledgeAdvisory
             config:
@@ -427,11 +429,11 @@ modules:
                 followUpField: _beneficiaryStatus
                 followUpActions: status
                 followUpTimeoutMs: "10000"
-              # KCC (bv-dev: the mock-kcc manifest). A form login with a constant entityType buys the
-              # service token; the farmer's OTP buys a session (requestID) that gates the status call.
+              # KCC (real, production: init sends a real SMS). A form login with a constant entityType buys
+              # the service token; the farmer's OTP buys a session (requestID) that gates the status call.
               kcc:
                 authScheme: tokenHeader
-                tokenUrl: "http://mock-kcc.mock-kcc.svc.cluster.local:9105/auth/login"
+                tokenUrl: "https://fasalrin.gov.in/kccintegration/auth/token"
                 tokenEncoding: form
                 tokenExtraFields: "entityType=KRISHIKA"
                 tokenUserField: userID
@@ -446,6 +448,8 @@ modules:
               "kcc|openagrinet:SchemeApplication":
                 envelope: aesCbcFixedKey
                 envelopeKeyEnv: KCC_ENCRYPTION_KEY
+                # KCC issues its own IV; without it KCC answers "Unable to decrypting payload".
+                envelopeIvEnv: KCC_ENCRYPTION_IV
                 envelopeRequestField: data
                 envelopeResponsePaths: "data"
                 envelopeResponseOptional: true
@@ -459,12 +463,14 @@ modules:
                 sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobileNumber"
                 sessionHeader: X-KCC-Request-Session
                 sessionPrefix: ""
-              # AIF (bv-dev: the mock-aif manifest). The apiKey names the calling service; the farmer's
-              # bearer, bought on init by the OTP, is spent by status and by the ticket read.
+              # AIF. The apiKey names the calling service; the farmer's bearer, bought on init by the OTP,
+              # is spent by status and by the ticket read.
               aif:
                 authScheme: header
                 headerName: apiKey
                 headerValueEnv: AIF_API_KEY
+                # Wrong OTP (400) and unknown beneficiary (404) are the farmer's answer; 401 stays an outage.
+                answerStatuses: "400,404"
               "aif|openagrinet:SchemeApplication":
                 sessionKeyAt: "context.transactionId,context.transaction_id"
                 sessionCaptureOn: init
@@ -479,7 +485,7 @@ modules:
                 sessionBindingKey: "aif|openagrinet:SchemeApplication"
                 sessionSendOn: status
                 sessionBindAt: "message.contract.commitments[].commitmentAttributes.beneficiaryId"
-              # KHC (bv-dev: the mock-khc manifest). Authorization carries the whole "ApiKey <key>" value; the
+              # KHC (real UAT). Authorization carries the whole "ApiKey <key>" value; the
               # farmer's token, bought on confirm by the OTP, is spent on the filing. 400/401/404 are the
               # farmer's answer (unknown mobile, wrong OTP, unknown grievance), not an outage.
               khc:

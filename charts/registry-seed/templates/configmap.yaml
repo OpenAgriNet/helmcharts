@@ -152,7 +152,9 @@ data:
                  "timeoutMs": a.get("timeoutMs", 15000),
                  "retryMax": a.get("retryMax", DEFAULT_RETRIES
                                   if a["action"] in REPEATABLE_ACTIONS else 0),
-                 "status": "active"}
+                 "status": "active",
+                 # A GET whose operation declares a request body (AIF's two reads).
+                 **({"sendsBody": True} if a.get("sendsBody") else {})}
                 for a in listed]
 
 
