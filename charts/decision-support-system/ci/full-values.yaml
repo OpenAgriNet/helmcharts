@@ -63,6 +63,6 @@ redis:
 
 secretEnv:
     connectionInfo_password:
-      name: registry-db
+      name: postgresql-registry
       key: password
       optional: false      # optional

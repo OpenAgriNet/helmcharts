@@ -21,9 +21,9 @@ image:
 replicaCount: 1
 
 database:
-  # FQDN, not the bare name: the Cluster lives in the `postgres` namespace
-  # and this release does not, so `postgres-rw` alone would not resolve.
-  host: postgres-rw.postgres.svc.cluster.local
+  # FQDN, not the bare name: the unified Cluster lives in the `postgresql`
+  # namespace and this release does not, so `postgresql-rw` alone would not resolve.
+  host: postgresql-rw.postgresql.svc.cluster.local
   port: 5432
   name: keycloak
   # Production uses a dedicated role owning only the keycloak database, not the
@@ -31,7 +31,7 @@ database:
   # postgresql-migration.
   user: keycloak
   passwordSecret:
-    name: keycloak-db
+    name: postgresql-keycloak
     key: password
 
 admin:

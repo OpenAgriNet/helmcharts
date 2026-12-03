@@ -21,20 +21,17 @@
 # `registry` database between both services as the postgres superuser: Keycloak's
 # realm tables have no reason to sit beside registry records, and nothing here
 # needs superuser rights.
-#
-# To reproduce compose exactly instead, set name: registry, user: postgres, and
-# point passwordSecret at postgres-superuser.
 database:
-  # FQDN, not the bare name: the Cluster lives in the `postgres` namespace
-  # and this release does not, so `postgres-rw` alone would not resolve.
-  host: postgres-rw.postgres.svc.cluster.local
+  # FQDN, not the bare name: the unified Cluster lives in the `postgresql`
+  # namespace and this release does not, so `postgresql-rw` alone would not resolve.
+  host: postgresql-rw.postgresql.svc.cluster.local
   port: 5432
   name: keycloak
   user: keycloak
   # The same Secret the managed role is reconciled against, so the password the
   # role has and the password Keycloak sends cannot drift.
   passwordSecret:
-    name: keycloak-db
+    name: postgresql-keycloak
     key: password
 
 admin:

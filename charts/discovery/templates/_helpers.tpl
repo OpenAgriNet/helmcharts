@@ -99,7 +99,7 @@ names the value and happens before anything is applied to the cluster.
 {{- fail (printf "%s: the database DSN is unset. Set database.urlSecret.name (preferred - CNPG writes a ready-made `uri` key into Secret/<cluster>-app), or database.passwordSecret.name together with database.host/name/user to have the chart assemble one. This chart renders no Secrets." .Chart.Name) }}
 {{- end }}
 {{- if and (not $db.urlSecret.name) (not $db.host) }}
-{{- fail (printf "%s: database.host is required when the DSN is assembled - point it at the PostgreSQL primary service, e.g. discovery-db-rw" .Chart.Name) }}
+{{- fail (printf "%s: database.host is required when the DSN is assembled - point it at the PostgreSQL primary service, e.g. postgresql-rw.postgresql.svc.cluster.local" .Chart.Name) }}
 {{- end }}
 {{- if and (not $spec.url) (not $spec.existingConfigMap) }}
 {{- fail (printf "%s: set becknSpec.url or becknSpec.existingConfigMap. The service loads the Beckn document before it serves and refuses to start without it, and with neither set there is nothing to fetch and nothing cached to fall back to." .Chart.Name) }}

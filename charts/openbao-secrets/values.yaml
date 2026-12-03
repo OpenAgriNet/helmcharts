@@ -29,16 +29,23 @@ secretStoreRef:
 refreshInterval: 1h
 
 secrets:
-  # -- databases. The operator namespace needs each one because CNPG reconciles
-  #    the role from it; the service namespace because the service connects.
-  - name: registry-db
-    namespaces: [postgres, registry]
-  - name: keycloak-db
-    namespaces: [postgres, keycloak]
-  - name: discovery-db
-    namespaces: [postgres, discovery]
-  - name: postgres-superuser
-    namespaces: [postgres]
+  # -- databases, all on the unified cluster postgresql/postgresql. The cluster's
+  #    namespace needs each one because CNPG reconciles the role from it; the
+  #    service namespace because the service connects.
+  - name: postgresql-registry
+    namespaces: [postgresql, registry]
+  - name: postgresql-discovery
+    namespaces: [postgresql, discovery]
+  - name: postgresql-keycloak
+    namespaces: [postgresql, keycloak]
+  - name: postgresql-registry-keycloak
+    namespaces: [postgresql]
+  - name: postgresql-knowledge-provider
+    namespaces: [postgresql, knowledge-provider]
+  - name: postgresql-temporal
+    namespaces: [postgresql, knowledge-provider]
+  - name: postgresql-langfuse
+    namespaces: [postgresql, langfuse]
 
   # -- identity
   - name: keycloak-admin

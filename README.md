@@ -217,7 +217,7 @@ helm install openbao-store    charts/openbao-cluster-secret-store \
   --set caProvider.namespace=openbao
 
 # 5. Write the values, then declare which ones reach the cluster
-kubectl -n openbao exec -it openbao-0 -c openbao -- bao kv put secret/oan/dev/registry-db username=... password=...
+kubectl -n openbao exec -it openbao-0 -c openbao -- bao kv put secret/oan/dev/postgresql-registry username=... password=...
 helm install openbao-secrets charts/openbao-secrets -n external-secrets
 ```
 
@@ -231,7 +231,7 @@ helm install openbao-secrets charts/openbao-secrets -n external-secrets
 | Audit log on | `kubectl -n openbao exec openbao-0 -c openbao -- bao audit list` (with `BAO_TOKEN`) | `file/` and `stdout/` |
 | ESO can log in | `kubectl get clustersecretstore openbao` | `READY True` |
 | Values arrive | `kubectl -n external-secrets get externalsecret` | every row `SecretSynced` |
-| Mirrored | `kubectl -n registry get secret registry-db` | exists |
+| Mirrored | `kubectl -n registry get secret postgresql-registry` | exists |
 | Policy is tight | an `ExternalSecret` for `oan/prod/...` on the dev cluster | `SecretSyncedError`, "permission denied" |
 | Store is fenced | an `ExternalSecret` on the `openbao` store in any namespace but `external-secrets` | `SecretSyncedError`, "not allowed from namespace" |
 | Network is fenced | `curl -k https://openbao.openbao.svc:8200/v1/sys/health` from a pod in `default` | times out |

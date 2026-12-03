@@ -105,7 +105,7 @@ Exactly one of these, or the render fails:
 # Preferred — one Secret key holds the whole DSN.
 database:
   urlSecret:
-    name: discovery-db
+    name: postgresql-discovery
     key: uri
 ```
 
@@ -117,18 +117,18 @@ nothing consumes and nothing keeps true.
 # Assembled by the chart, with the password injected through Kubernetes'
 # own $(VAR) expansion so it stays in the Secret.
 database:
-  host: discovery-db-rw.postgres.svc.cluster.local
+  host: postgresql-rw.postgresql.svc.cluster.local
   port: 5432
   name: discovery
   user: discovery
   sslMode: prefer
   passwordSecret:
-    name: discovery-db
+    name: postgresql-discovery
     key: password
 ```
 
 The assembled form renders
-`postgres://discovery:$(DATABASE_PASSWORD)@discovery-db-rw:5432/discovery?sslmode=prefer`,
+`postgres://discovery:$(DATABASE_PASSWORD)@postgresql-rw.postgresql.svc.cluster.local:5432/discovery?sslmode=prefer`,
 and the kubelet substitutes the value of the `DATABASE_PASSWORD` env var — which
 comes from the Secret — at container start. The password therefore never appears
 in the rendered manifest, in `helm get manifest`, or in anything that logs a

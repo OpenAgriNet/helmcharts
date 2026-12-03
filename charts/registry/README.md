@@ -136,9 +136,9 @@ and `discovery` its own service. Services reach their database by FQDN.
 #    Secrets Operator pulls each into the namespace that owns it, and
 #    Kubernetes Reflector mirrors the four that a second namespace needs:
 #
-#      registry-db         postgres  -> registry
-#      keycloak-db         postgres  -> keycloak
-#      discovery-db        postgres  -> discovery
+#      postgresql-registry   postgresql -> registry
+#      postgresql-keycloak   postgresql -> keycloak
+#      postgresql-discovery  postgresql -> discovery
 #      keycloak-admin-api  registry  -> keycloak
 #
 #    Do not create any of those twice by hand -- two copies are two values
