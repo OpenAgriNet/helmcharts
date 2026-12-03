@@ -795,6 +795,12 @@ services:
       # URL is rendered into the config; only these two stay variables.
       PMFBY_ACCESS_UID: ${PMFBY_ACCESS_UID:-}
       PMFBY_ACCESS_PWD: ${PMFBY_ACCESS_PWD:-}
+      # PMFBY's OTHER login. The pair above is FGMS, which the NIC endpoints
+      # refuse with 403; those authenticate as a registered farmer and check
+      # the OTP password as a second header beside the token.
+      PMFBY_MOBILE: ${PMFBY_MOBILE:-}
+      PMFBY_PASSWORD: ${PMFBY_PASSWORD:-}
+      PMFBY_OTP_PASSWORD: ${PMFBY_OTP_PASSWORD:-}
       # AIF's service key, sent in the apiKey header beside the farmer's
       # bearer. The bearer is not here: it is bought per farmer at call time
       # and held in Redis, never configured.
@@ -859,6 +865,12 @@ services:
       # URL is rendered into the config; only these two stay variables.
       PMFBY_ACCESS_UID: ${PMFBY_ACCESS_UID:-}
       PMFBY_ACCESS_PWD: ${PMFBY_ACCESS_PWD:-}
+      # PMFBY's OTHER login. The pair above is FGMS, which the NIC endpoints
+      # refuse with 403; those authenticate as a registered farmer and check
+      # the OTP password as a second header beside the token.
+      PMFBY_MOBILE: ${PMFBY_MOBILE:-}
+      PMFBY_PASSWORD: ${PMFBY_PASSWORD:-}
+      PMFBY_OTP_PASSWORD: ${PMFBY_OTP_PASSWORD:-}
       # AIF's service key, sent in the apiKey header beside the farmer's
       # bearer. The bearer is not here: it is bought per farmer at call time
       # and held in Redis, never configured.

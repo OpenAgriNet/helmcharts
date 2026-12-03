@@ -188,8 +188,14 @@ PROVIDERS = {
     # reason -- one binding, one entry per action name.
     "pmfby": {
         "prefix": "PMFBY", "name": "PMFBY",
+        # Two logins, not one: FGMS for /krphapi/FGMS/* and NIC for the
+        # insurance and OTP endpoints. The NIC half authenticates as a
+        # registered farmer, so it needs that farmer's mobile and password
+        # beside the OTP password the endpoints check as a second header.
         "needs": ["PMFBY_BASE_URL", "PMFBY_TOKEN_URL",
-                  "PMFBY_ACCESS_UID", "PMFBY_ACCESS_PWD"],
+                  "PMFBY_ACCESS_UID", "PMFBY_ACCESS_PWD",
+                  "PMFBY_NIC_TOKEN_URL", "PMFBY_MOBILE",
+                  "PMFBY_PASSWORD", "PMFBY_OTP_PASSWORD"],
         "capabilities": (
             ("openagrinet:Grievance", "Grievance", "v0.2", None, (
                 # The OTP exchange the grievance flow used to run against the v1
@@ -948,6 +954,7 @@ def configure_adapter(identity):
                 ("__AGMARKNET_TOKEN_URL__", token_url("agmarknet", "AGMARKNET_TOKEN_URL", serving)),
                 ("__VISTAAR_TOKEN_URL__", token_url("vistaar", "VISTAAR_TOKEN_URL", serving)),
                 ("__PMFBY_TOKEN_URL__", token_url("pmfby", "PMFBY_TOKEN_URL", serving)),
+                ("__PMFBY_NIC_TOKEN_URL__", token_url("pmfby", "PMFBY_NIC_TOKEN_URL", serving)),
                 ("__SHC_TOKEN_URL__", token_url("shc", "SHC_TOKEN_URL", serving)),
                 ("__KCC_TOKEN_URL__", token_url("kcc", "KCC_TOKEN_URL", serving)),
                 ("__GFR_TOKEN_URL__", token_url("gfr", "GFR_TOKEN_URL", serving)),
