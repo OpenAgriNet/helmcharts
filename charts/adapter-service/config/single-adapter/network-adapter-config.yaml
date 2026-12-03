@@ -458,7 +458,8 @@ modules:
                 sessionSendOn: status
                 sessionTokenField: requestID
                 sessionTtlField: expiresIn
-                sessionTtl: 5m
+                # KCC answers "15 mins", which sessionTtlField cannot read, so this governs the requestID.
+                sessionTtl: 15m
                 sessionTtlMargin: 30s
                 sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobileNumber"
                 sessionHeader: X-KCC-Request-Session
