@@ -435,7 +435,7 @@ modules:
                 authScheme: tokenHeader
                 tokenUrl: "https://fasalrin.gov.in/kccintegration/auth/token"
                 tokenEncoding: form
-                tokenExtraFields: "entityType=KRISHIKA"
+                tokenExtraFields: "entityType=BHARATVISTAAR"
                 tokenUserField: userID
                 tokenUserEnv: KCC_USER_ID
                 tokenSecretField: password

@@ -45,8 +45,8 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: bharat-oan-api
-          image: ghcr.io/openagrinet/bharat-oan-api:bv-dev-rc4
-          # Previous tag: bv-dev-rc3 (revert by setting it back and re-applying).
+          image: ghcr.io/openagrinet/bharat-oan-api:bv-migration-rc2
+          # Previous tag: bv-dev-rc4 (revert by setting it back and re-applying).
           imagePullPolicy: Always
           ports:
             - name: http
