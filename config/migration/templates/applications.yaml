@@ -7,14 +7,14 @@
 {{- end }}
 {{- range $name, $app := .Values.applications }}
 {{- if and $app.enabled (or (not $local) (eq $local $name)) }}
-{{- if eq $name "bv-shared-postgresql" }}
+{{- if has $name (list "bv-shared-postgresql" "postgresql") }}
   {{- $images := $app.values.imageCatalog.images | default list }}
   {{- if ne (len $images) 1 }}
-    {{- fail "bv-shared-postgresql needs one qualified PostgreSQL 18 image catalog entry" }}
+    {{- fail (printf "%s needs one qualified PostgreSQL 18 image catalog entry" $name) }}
   {{- end }}
   {{- $image := first $images }}
   {{- if or (ne (int $image.major) 18) (not (regexMatch "@sha256:[a-f0-9]{64}$" ($image.image | default ""))) }}
-    {{- fail "bv-shared-postgresql needs a PostgreSQL 18 image pinned by digest" }}
+    {{- fail (printf "%s needs a PostgreSQL 18 image pinned by digest" $name) }}
   {{- end }}
 {{- end }}
 {{- if eq $name "bv-photon" }}
