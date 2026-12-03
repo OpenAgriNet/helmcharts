@@ -145,6 +145,48 @@ postgres-superuser:
   password: $(q "$(password)")
 
 EOF
+  # Unified cluster (postgresql/postgresql): one login per service. The first
+  # namespace holds the CNPG role; the rest are the services that connect.
+  local unified_host="postgresql-rw.postgresql.svc.cluster.local"
+  pw="$(password)"
+  cat <<EOF
+# namespaces: postgresql, registry
+postgresql-registry:
+  username: 'registry'
+  password: $(q "$(password)")
+
+# namespaces: postgresql, discovery (uri carries the FQDN, so it resolves from discovery)
+postgresql-discovery:
+  username: 'discovery'
+  password: $(q "$pw")
+  uri: $(q "$(dsn discovery "$pw" "$unified_host" discovery)")
+
+# namespaces: postgresql, keycloak (Keycloak 26)
+postgresql-keycloak:
+  username: 'keycloak'
+  password: $(q "$(password)")
+
+# namespaces: postgresql (the Sunbird RC Keycloak's database, kept as data)
+postgresql-registry-keycloak:
+  username: 'registry_keycloak'
+  password: $(q "$(password)")
+
+# namespaces: postgresql, knowledge-provider, knowledge-provider-v2
+postgresql-knowledge-provider:
+  username: 'knowledge_provider'
+  password: $(q "$(password)")
+
+# namespaces: postgresql, knowledge-provider (Temporal server)
+postgresql-temporal:
+  username: 'temporal'
+  password: $(q "$(password)")
+
+# namespaces: postgresql, langfuse
+postgresql-langfuse:
+  username: 'langfuse'
+  password: $(q "$(password)")
+
+EOF
   local sign_private sign_public
   keypair ed25519; sign_private="$private" sign_public="$public"
   keypair x25519
