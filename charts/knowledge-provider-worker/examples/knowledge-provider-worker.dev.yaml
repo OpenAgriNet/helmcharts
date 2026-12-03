@@ -1,0 +1,29 @@
+# Example: knowledge-provider-worker, dev environment.
+#
+#   helm install knowledge-provider-worker charts/knowledge-provider-worker \
+#     -n knowledge-provider -f charts/knowledge-provider-worker/examples/knowledge-provider-worker.dev.yaml
+#
+# Install alongside knowledge-provider-api - see that chart's README for the
+# full install order.
+
+image:
+  registry: ghcr.io
+  repository: openagrinet/knowledge-provider
+  tag: "latest"
+  pullSecrets:
+    - ghcr-pull-secret
+
+envConfig:
+  LOG_LEVEL: "debug"
+  OCR_PROVIDER: "mock"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 1Gi
+  limits:
+    cpu: 500m
+    memory: 4Gi
+
+commonLabels:
+  oan.in/environment: dev
