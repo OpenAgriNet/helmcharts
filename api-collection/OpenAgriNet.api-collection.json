@@ -274,6 +274,26 @@
       "description": "Which state `Discover - any state` asks about. AP BI CG CH DL GJ GO HP HR JK KK KL MG MH MN MP NG OR PB PC RJ TL TN TR UC UP WB"
     },
     {
+      "key": "mandi-lat",
+      "value": "17.3297"
+    },
+    {
+      "key": "mandi-lon",
+      "value": "76.8343"
+    },
+    {
+      "key": "mandi-commodity-code",
+      "value": "45"
+    },
+    {
+      "key": "mandi-from",
+      "value": "2026-12-01"
+    },
+    {
+      "key": "mandi-to",
+      "value": "2026-12-03"
+    },
+    {
       "key": "gfr-mobile",
       "value": ""
     },
@@ -442,6 +462,127 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Nearby (MANDI_V2_FLOW=nearby)",
+          "description": "The chat's nearby flow: discover markets within 50 km of the farmer's point, then select with that point; Agmarknet's `-location` endpoint picks the nearest mandi with prices. Set `mandi-lat`, `mandi-lon`, `mandi-commodity-code`, `mandi-from`, `mandi-to`.",
+          "item": [
+            {
+              "name": "Discover - near a point",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{network-adapter-host}}/discover",
+                  "host": [
+                    "{{network-adapter-host}}"
+                  ],
+                  "path": [
+                    "discover"
+                  ]
+                },
+                "description": "The chat's first call when `MANDI_V2_FLOW=nearby`: every market within 50 km of the farmer's point (`mandi-lon`, `mandi-lat`; GeoJSON puts longitude first).\n\nThe default point is Kalaburagi city. With Karnataka published, expect 4 markets: Kalaburagi APMC (2 km), Chittapur, Jevargi and Alanda APMC (35-39 km). The chat then picks the nearest one whose `supportedCommodities` lists the crop.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"context\": {\n    \"domain\": \"agriculture\",\n    \"action\": \"discover\",\n    \"version\": \"2.0.0\",\n    \"transactionId\": \"{{transactionId}}\",\n    \"messageId\": \"{{messageId}}\",\n    \"timestamp\": \"{{timestamp}}\",\n    \"schemaContext\": [\n      \"https://openagrinet.github.io/network-specs/schema/MandiPrice/v0.1/context.jsonld#openagrinet:MandiPrice\"\n    ],\n    \"networkId\": \"{{networkId}}\",\n    \"senderId\": \"{{senderId}}\",\n    \"receiverId\": \"{{receiverId}}\"\n  },\n  \"message\": {\n    \"intent\": {\n      \"filters\": {\n        \"type\": \"jsonpath\",\n        \"expression\": \"$.catalogs[*].resources[*] ? (@.resourceAttributes.subjectCategories[*] == \\\"Market\\\" && @.resourceAttributes.informationMode == \\\"OnDemand\\\")\"\n      },\n      \"spatial\": [\n        {\n          \"op\": \"S_DWITHIN\",\n          \"targets\": \"$.catalogs[*].resources[*].resourceAttributes.coverageAreas[*]\",\n          \"geometry\": {\n            \"type\": \"Point\",\n            \"coordinates\": [\n              {{mandi-lon}},\n              {{mandi-lat}}\n            ]\n          },\n          \"distanceMeters\": 50000,\n          \"quantifier\": \"ANY\"\n        }\n      ]\n    }\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "",
+                      "// A fault comes back inside a 200 as often as it comes back as a 4xx, so the",
+                      "// status code alone does not tell you the call worked.",
+                      "pm.test('not a NACK', () => {",
+                      "    const b = pm.response.json();",
+                      "    const err = (b.error) || (b.message && b.message.error);",
+                      "    if (err) throw new Error(`${err.code}: ${err.message}`);",
+                      "});",
+                      "",
+                      "pm.test('markets within 50 km', () => {",
+                      "    const cats = pm.response.json().message.catalogs || [];",
+                      "    const n = cats.reduce((sum, c) => sum + (c.resources || []).length, 0);",
+                      "    pm.expect(n, 'no market published near this point').to.be.above(0);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "response": []
+            },
+            {
+              "name": "Select - near a point",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{network-adapter-host}}/select",
+                  "host": [
+                    "{{network-adapter-host}}"
+                  ],
+                  "path": [
+                    "select"
+                  ]
+                },
+                "description": "The chat's second call in the nearby flow. Agmarknet's `-location` endpoint finds the nearest mandi with prices from the farmer's point in `coverageAreas`, so the request carries **no market codes**. The resource id is the market discover picked; the mandi that answers may be a different one.\n\nWorks only when the Agmarknet binding is registered with `AGMARKNET_PATH=/v1/fetch-agmarknet-vistaar-location` and the nearby mapping: network-specs `api/external/agmarknet/nearby-prices/v0.2/mappings/select.yaml`. With the default path and `mandi-price.select.yaml` this request is refused for missing market codes.\n\nThe window (`mandi-from` to `mandi-to`) is at most 30 days. A day with no prices returns no resources, not an error.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"context\": {\n    \"domain\": \"agriculture\",\n    \"action\": \"select\",\n    \"version\": \"2.0.0\",\n    \"bppUri\": \"{{bppUri}}\",\n    \"networkId\": \"{{networkId}}\",\n    \"senderId\": \"{{senderId}}\",\n    \"receiverId\": \"{{receiverId}}\",\n    \"transactionId\": \"{{transactionId}}\",\n    \"messageId\": \"{{messageId}}\",\n    \"timestamp\": \"{{timestamp}}\",\n    \"schemaContext\": [\n      \"https://openagrinet.github.io/network-specs/schema/MandiPrice/v0.1/context.jsonld#openagrinet:MandiPrice\"\n    ]\n  },\n  \"message\": {\n    \"contract\": {\n      \"status\": {\n        \"code\": \"ACTIVE\",\n        \"name\": \"active\"\n      },\n      \"commitments\": [\n        {\n          \"status\": {\n            \"descriptor\": {\n              \"code\": \"ACTIVE\",\n              \"name\": \"active\"\n            }\n          },\n          \"resources\": [\n            {\n              \"id\": \"resource:mandi-price:market:728\",\n              \"quantity\": {\n                \"count\": 1\n              },\n              \"resourceAttributes\": {\n                \"@context\": \"https://openagrinet.github.io/network-specs/schema/MandiPrice/v0.1/context.jsonld\",\n                \"@type\": \"openagrinet:MandiPrice\",\n                \"informationMode\": \"OnDemand\",\n                \"subjectCategories\": [\n                  \"Market\"\n                ],\n                \"supportedCommodities\": [\n                  {\n                    \"code\": \"{{mandi-commodity-code}}\",\n                    \"name\": \"Arhar(Tur/Red Gram)(Whole)\"\n                  }\n                ],\n                \"supportedPriceFields\": [\n                  \"Minimum\",\n                  \"Maximum\",\n                  \"Modal\"\n                ],\n                \"coverageAreas\": [\n                  {\n                    \"type\": \"Point\",\n                    \"coordinates\": [\n                      {{mandi-lon}},\n                      {{mandi-lat}}\n                    ]\n                  }\n                ],\n                \"market\": {\n                  \"marketName\": \"Kalaburagi APMC\"\n                },\n                \"validity\": {\n                  \"startsAt\": \"{{mandi-from}}T00:00:00+05:30\",\n                  \"endsAt\": \"{{mandi-to}}T23:59:59+05:30\"\n                }\n              }\n            }\n          ],\n          \"offer\": {\n            \"id\": \"offer:mandi-price:open-data\",\n            \"resourceIds\": [\n              \"resource:mandi-price:market:728\"\n            ],\n            \"provider\": {\n              \"id\": \"agmarknet\",\n              \"descriptor\": {\n                \"code\": \"AGMARKNET\",\n                \"name\": \"Agmarknet Vistaar\"\n              }\n            }\n          }\n        }\n      ]\n    }\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                      "",
+                      "// A fault comes back inside a 200 as often as it comes back as a 4xx, so the",
+                      "// status code alone does not tell you the call worked.",
+                      "pm.test('not a NACK', () => {",
+                      "    const b = pm.response.json();",
+                      "    const err = (b.error) || (b.message && b.message.error);",
+                      "    if (err) throw new Error(`${err.code}: ${err.message}`);",
+                      "});",
+                      "",
+                      "pm.test('priced rows are Direct', () => {",
+                      "    const commitments = pm.response.json().message.contract.commitments || [];",
+                      "    const rows = commitments.flatMap(c => c.resources || []);",
+                      "    console.log(`${rows.length} priced rows`);",
+                      "    rows.forEach(r => pm.expect(r.resourceAttributes.informationMode).to.eql('Direct'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "response": []
+            }
+          ]
         }
       ]
     },
