@@ -2,7 +2,7 @@ apiVersion: v2
 name: knowledge-provider
 description: Knowledge Provider API, worker, and UI with external PostgreSQL, Temporal and Qdrant
 type: application
-version: 0.4.0
+version: 0.4.1
 appVersion: "latest"
 dependencies:
   - name: common

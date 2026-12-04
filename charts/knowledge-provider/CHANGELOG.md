@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.1] - 2026-12-04
+
+- Accept an image tag as well as a digest for each enabled component. A digest still wins when both are set.
+
 ## [0.4.0] - 2026-12-01
 
 - Render API, worker, and UI from one chart without workload subcharts. Add shared backend image settings and retain role-specific image overrides and selectors.

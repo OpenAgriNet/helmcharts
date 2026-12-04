@@ -7,8 +7,13 @@
 {{- range $name := list "api" "worker" "ui" }}
   {{- $component := include "knowledge-provider.componentValues" (dict "root" $ "role" $name) | fromYaml }}
   {{- if $component.enabled }}
-    {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" ($component.image.digest | default "")) }}
-      {{- fail (printf "%s.image.digest must pin the enabled component image" $name) }}
+    {{- /* A digest pins the exact build; a tag follows whatever is pushed under it. */}}
+    {{- $digest := $component.image.digest | default "" }}
+    {{- if and $digest (not (regexMatch "^sha256:[a-f0-9]{64}$" $digest)) }}
+      {{- fail (printf "%s.image.digest must be sha256:<64 hex>" $name) }}
+    {{- end }}
+    {{- if and (not $digest) (not $component.image.tag) }}
+      {{- fail (printf "%s.image needs a tag or a digest" $name) }}
     {{- end }}
     {{- if and (hasKey $component "waitFor") $component.waitFor.enabled }}
       {{- fail (printf "%s.waitFor.enabled must be false; this init container only supports a tag. Verify dependencies before scaling up." $name) }}
