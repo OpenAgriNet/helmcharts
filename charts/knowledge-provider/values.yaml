@@ -25,6 +25,8 @@ api:
   # when the new pod lands on another node (the old one still holds the volume).
   strategy:
     type: Recreate
+    # null clears the RollingUpdate settings a live Deployment already has.
+    rollingUpdate: null
 
   image: {}
 
@@ -408,6 +410,8 @@ worker:
   # when the new pod lands on another node (the old one still holds the volume).
   strategy:
     type: Recreate
+    # null clears the RollingUpdate settings a live Deployment already has.
+    rollingUpdate: null
 
   image: {}
 
