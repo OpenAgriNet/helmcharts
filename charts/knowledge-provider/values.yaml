@@ -21,6 +21,11 @@ api:
 
   replicaCount: 1
 
+  # Recreate: the hf-cache PVC is ReadWriteOnce, so a rolling update deadlocks
+  # when the new pod lands on another node (the old one still holds the volume).
+  strategy:
+    type: Recreate
+
   image: {}
 
   nameOverride: ""
@@ -398,6 +403,11 @@ worker:
   # ============================================================================
 
   replicaCount: 1
+
+  # Recreate: the hf-cache PVC is ReadWriteOnce, so a rolling update deadlocks
+  # when the new pod lands on another node (the old one still holds the volume).
+  strategy:
+    type: Recreate
 
   image: {}
 

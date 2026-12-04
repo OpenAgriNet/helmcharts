@@ -3,6 +3,7 @@
 ## [0.4.1] - 2026-12-04
 
 - Accept an image tag as well as a digest for each enabled component. A digest still wins when both are set.
+- Roll the API and worker out with the Recreate strategy: their ReadWriteOnce hf-cache volume deadlocked rolling updates across nodes.
 
 ## [0.4.0] - 2026-12-01
 
