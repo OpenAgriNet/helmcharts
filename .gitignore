@@ -112,3 +112,8 @@ ruvector.db
 /api-collection/*environment*.json
 
 bharat-oan-api.env
+!charts/cloudnative-pg-operator/charts/
+!charts/cloudnative-pg-operator/charts/**
+!charts/cloudnative-pg-operator/Chart.lock
+# Zipped copies of config/<env>/ hold real settings.
+config/*.zip
