@@ -30,8 +30,9 @@ Two things must already be running:
 
 1. **PostgreSQL** → `database.host`. See [`postgresql-cnpg`](../postgresql-cnpg),
    which creates the database and the owner role this chart connects as.
-2. **Keycloak** → `keycloak.url`. See
-   [`keycloak`](../keycloak).
+2. **Keycloak** → `keycloak.url`. See [`keycloak`](../keycloak) (Keycloak 26,
+   codecentric keycloakx). It imports no realm: with `authenticationEnabled: true`,
+   import the `sunbird-rc` realm into it first.
 
 ## Image
 
@@ -144,10 +145,9 @@ and `discovery` its own service. Services reach their database by FQDN.
 #    Do not create any of those twice by hand -- two copies are two values
 #    waiting to drift, and the failure reads as a database problem.
 
-# 3. Keycloak, in its own namespace. The realm import substitutes
-#    keycloakAdminClientSecret into the admin-api client on first start.
-helm install keycloak charts/keycloak \
-  -n keycloak -f charts/keycloak/examples/keycloak.dev.yaml
+# 3. Keycloak: charts/keycloak (keycloakx) deploys through config/<env>. With
+#    authentication on, import the sunbird-rc realm into it, its admin-api client
+#    secret set to keycloakAdminClientSecret.
 
 # 4. Registry — reads the same client secret, so what it sends is what Keycloak
 #    was imported with.

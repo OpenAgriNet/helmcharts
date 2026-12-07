@@ -13,7 +13,7 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 | [`qdrant`](charts/qdrant) | application | Single-node Qdrant — shared vector-index infrastructure. Currently used by `knowledge-provider` as its DEV vector store. |
 | [`minio`](charts/minio) | application | Single-node MinIO — shared blob-storage infrastructure. Currently used by `knowledge-provider`. |
 | [`redis`](charts/redis) | application | Single-pod Redis, in memory only, password required — form-session state for `decision-support-system`. Restarts empty by design; no HA, no persistence. |
-| [`keycloak`](charts/keycloak) | application | Auth for the registry, on the Sunbird RC Keycloak image. Imports the realm the registry expects. |
+| [`keycloak`](charts/keycloak) | application | Keycloak 26 — Knowledge Provider and dashboard sign-in. The codecentric `keycloakx` chart 7.4.0 committed whole and unmodified; runs the DHI `dhi.io/keycloak` image. Per-environment configuration lives in `config/<env>/`. |
 | [`registry`](charts/registry) | application | The OAN participant registry, on Sunbird RC core. Needs PostgreSQL and Keycloak. |
 | [`discovery`](charts/discovery) | application | The OAN Beckn discover-and-publish service. Needs PostgreSQL with pgvector. |
 | [`adapter-service`](charts/adapter-service) | application | The OAN Beckn adapters. One chart, installed once per `role` — `provider`, `network` or `experience`. Needs `registry`. |
@@ -74,8 +74,8 @@ Prepare PostgreSQL databases and owners for Registry and Keycloak before install
 # 2. Secrets, before anything that reads them. One Secret per value, pulled from
 #    OpenBao and mirrored where a second namespace needs it (see Secrets below):
 #      ./scripts/secrets.sh dev generate && ./scripts/secrets.sh dev push
-# 3. Keycloak — imports the sunbird-rc realm it ships with, on first start
-helm install keycloak    charts/keycloak        -n keycloak -f charts/keycloak/examples/keycloak.dev.yaml
+# 3. Keycloak — charts/keycloak (codecentric keycloakx) deploys through config/<env>.
+#    The registry runs with authentication off, so it needs no realm here.
 # 4. Registry
 helm install registry    charts/registry        -n registry -f charts/registry/examples/registry.dev.yaml
 # 5. Seed it: adapter identities, upstreams, bindings, schemas. Re-runnable.

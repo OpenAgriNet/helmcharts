@@ -1,403 +1,691 @@
-# ============================================================================
-# keycloak - default values
-#
-# Keycloak for the OAN registry, on the Sunbird RC Keycloak image. This is the
-# legacy (WildFly/JBoss) Keycloak distribution: it serves under /auth and takes
-# DB_VENDOR-style environment variables, not the modern KC_* ones.
-#
-# Defaults mirror the verified compose stack (registry/docker-compose.yml) so a
-# cluster deploy reproduces what was tested locally. Where this chart deviates,
-# it says so and why.
-#
-# Minimum you must set:
-#   - database.host                    (e.g. the CNPG primary, postgres-rw)
-#   - database.passwordSecret.name
-#   - admin.passwordSecret.name
-# ============================================================================
-
-replicaCount: 1
-
-image:
-  registry: ghcr.io
-  repository: sunbird-rc/sunbird-rc-keycloak
-  # Compose uses `latest`. A chart must not deploy a moving tag, so this pins
-  # the version Sunbird's own v2 deployment pairs with sunbird-rc-core v2.0.0.
-  tag: "v1.0.0"
-  # Digest pin; wins over tag. Preferred for anything past dev.
-  digest: ""
-  pullPolicy: IfNotPresent
-  pullSecrets: []
-
-nameOverride: ""
-# Only needed when the release name differs from "keycloak". The resulting name
-# is the in-cluster DNS the registry connects to, and the registry validates the
-# token issuer against exactly this host - so keep it stable once anything
-# depends on it.
+# Optionally override the fully qualified name
 fullnameOverride: ""
 
+# Optionally override the name
+nameOverride: ""
+
+# Optionally override the namespace for all resources. Useful for umbrella charts that
+# deploy multiple aliased keycloak instances each into their own namespace.
+namespaceOverride: ""
+
+# The number of replicas to create (has no effect if autoscaling enabled)
+replicas: 1
+
+# Additional labels applied to every resource in this chart, and on the StatefulSet's pods
+commonLabels: {}
+
+image:
+  # The Keycloak image repository
+  repository: quay.io/keycloak/keycloak
+  # Overrides the Keycloak image tag whose default is the chart appVersion
+  tag: "26.8.1"
+  # Overrides the Keycloak image tag with a specific digest
+  digest: ""
+  # The Keycloak image pull policy
+  pullPolicy: IfNotPresent
+
+# Image pull secrets for the Pod
+imagePullSecrets: []
+# - name: myRegistrKeySecretName
+
+# Mapping between IPs and hostnames that will be injected as entries in the Pod's hosts files
+hostAliases: []
+# - ip: "1.2.3.4"
+#   hostnames:
+#     - "my.host.com"
+
+# Indicates whether information about services should be injected into Pod's environment variables, matching the syntax of Docker links
+enableServiceLinks: true
+
+# Pod management policy. One of `Parallel` or `OrderedReady`
+podManagementPolicy: OrderedReady
+
+# StatefulSet's update strategy
+updateStrategy: RollingUpdate
+
+# StatefulSet's revision history limit (number of old ReplicaSets to retain). Defaults to 10 if not set
+revisionHistoryLimit: ""
+
+# Pod restart policy. One of `Always`, `OnFailure`, or `Never`
+restartPolicy: Always
+
 serviceAccount:
-  enabled: true
+  # Specifies whether a ServiceAccount should be created
+  create: true
+  # Specifies whether the ServiceAccount can get and list pods
+  allowReadPods: false
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
   name: ""
+  # Additional annotations for the ServiceAccount
   annotations: {}
+  # Additional labels for the ServiceAccount
+  labels: {}
+  # Image pull secrets that are attached to the ServiceAccount
+  imagePullSecrets: []
+  # Automount API credentials for the Service Account
   automountServiceAccountToken: true
 
-service:
-  type: ClusterIP
-  port: 8080
-  targetPort: 8080
-  annotations: {}
-# Compose also publishes 9990, the WildFly management port. That exists only for
-# the compose healthcheck; nothing in-cluster needs it, and the Keycloak admin
-# console is on 8080 under /auth/admin. Not exposed here.
+rbac:
+  create: false
+  rules: []
+  # RBAC rules for KUBE_PING
+  #  - apiGroups:
+  #      - ""
+  #    resources:
+  #      - pods
+  #    verbs:
+  #      - get
+  #      - list
 
-ingress:
-  enabled: false
-  className: ""
-  annotations: {}
-  hosts:
-    - host: keycloak.local
-      paths:
-        # Legacy Keycloak serves everything under /auth
-        - path: /auth
-          pathType: Prefix
-  tls: []
-
-# ---------------------------------------------------------------------------
-# Database
-#
-# Defaults match compose: Keycloak shares the registry's database and connects
-# as the same user. Sunbird's own Helm charts instead give Keycloak its own
-# database ("keycloak") on the same host, which is the better arrangement -
-# Keycloak's realm tables have no reason to sit beside registry records, and it
-# frees the registry to connect as a non-superuser owner. To separate them:
-#
-#   database:
-#     name: keycloak
-#     user: keycloak
-#
-# and provision that database and role in the cluster.
-# ---------------------------------------------------------------------------
-database:
-  vendor: postgres
-  # PostgreSQL primary service. The CNPG Clusters run in their own namespace,
-  # so this is an FQDN: "postgres-rw.postgres.svc.cluster.local"
-  host: ""
-  port: 5432
-  name: registry
-  user: postgres
-  schema: ""
-  # Secret holding the database password. Required.
-  passwordSecret:
-    name: ""
-    key: password
-
-# ---------------------------------------------------------------------------
-# Keycloak admin user (the console login)
-# ---------------------------------------------------------------------------
-admin:
-  username: admin
-  passwordSecret:
-    name: ""
-    key: keycloakAdminPassword
-
-# ---------------------------------------------------------------------------
-# Realm import
-#
-# The chart ships the realm the registry expects: realm `sunbird-rc`, the
-# admin-api and registry-frontend clients, and the roles the registry checks.
-# The legacy image imports it on startup when the realm is not already present.
-#
-# The admin-api client secret is not baked in. The realm carries
-# "${env.KEYCLOAK_ADMIN_CLIENT_SECRET}" and the import substitutes it from
-# realmImport.adminClientSecret below, so a fresh install needs no console step
-# and the value can come from a secrets manager like any other credential.
-# ---------------------------------------------------------------------------
-realmImport:
-  enabled: true
-
-  # The realm shipped with this chart, rendered into a ConfigMap and mounted for
-  # KEYCLOAK_IMPORT. Copied verbatim from the compose stack's
-  # registry/imports/realm-export.json, so the cluster imports the same realm
-  # that was verified locally.
-  #
-  # Keeping it in the chart means `helm install` needs nothing prepared
-  # beforehand, and a realm change rolls the pod via the checksum annotation.
-  # The trade-off is that this is a second copy of that file: if the compose one
-  # changes, update this one too.
-  file: files/realm-export.json
-
-  # Key in the ConfigMap, which becomes the filename on disk and the value of
-  # KEYCLOAK_IMPORT.
-  fileName: realm-export.json
-
-  # Where the legacy image looks for imports.
-  mountPath: /opt/jboss/keycloak/imports
-
-  # Use a ConfigMap managed outside this chart instead. When set, the chart
-  # renders no realm ConfigMap and mounts this name - so it must already exist.
-  existingConfigMap: ""
-
-  # Inline realm JSON, overriding the shipped file. Useful for a test with a
-  # deliberately minimal realm.
-  realmJson: ""
-
-  # The admin-api client secret.
-  #
-  # The realm ships `"secret": "${env.KEYCLOAK_ADMIN_CLIENT_SECRET}"` for that
-  # client, and the legacy image substitutes ${env.*} while importing. So the
-  # value lives in a Secret and reaches Keycloak as an environment variable -
-  # the realm ConfigMap carries the placeholder and nothing else, which matters
-  # because a ConfigMap is readable by anyone with `get configmaps` here.
-  #
-  # This replaces the old two-phase install, where the realm shipped the secret
-  # masked and someone regenerated it in the console before the registry could
-  # authenticate. The same Secret is what registry.keycloak.adminClientSecret
-  # reads, so the two cannot drift.
-  #
-  # Required while realmImport is enabled: with nothing to substitute, Keycloak
-  # imports the literal "${env.KEYCLOAK_ADMIN_CLIENT_SECRET}" as the secret and
-  # every admin call fails with something that does not mention the realm.
-  #   kubectl -n registry create secret generic keycloak-admin-api \
-  #     --from-literal=keycloakAdminClientSecret='<value>'
-  #
-  # One Secret holding one key, deliberately: Reflector mirrors a whole Secret
-  # and cannot select keys, so anything bundled alongside would land in this
-  # namespace too.
-  adminClientSecret:
-    name: ""
-    key: keycloakAdminClientSecret
-
-  # The `no-user` account the realm ships, and the identity registry-seed
-  # writes participants as -- it carries the `network_operator` role the
-  # registry checks.
-  #
-  # It shipped as a committed plaintext password (`no-user-password`) until
-  # this was added, which in compose was bounded by the registry publishing on
-  # loopback only. In a cluster it is not: anyone who can reach the registry
-  # and has read this repository could write participant rows, and those rows
-  # cannot be deleted - the delete is soft and keeps the unique index.
-  #
-  # Required while realmImport is enabled, for the same reason as
-  # adminClientSecret above.
-  seedUserSecret:
-    name: ""
-    key: registrySeedPassword
-
-  # -------------------------------------------------------------------------
-  # Credential reconciliation
-  #
-  # Keycloak imports a realm ONLY when that realm does not already exist, so
-  # every credential in the realm is a first-boot value. That has two
-  # consequences, and neither is visible from the console:
-  #
-  #   - A realm imported once with wrong credentials stays wrong. Correcting
-  #     the import fixes nothing, because the import no longer runs.
-  #   - Rotating either Secret leaves the realm on the old value, and the
-  #     mismatch surfaces as a 401 in the registry or registry-seed rather
-  #     than anywhere near Keycloak.
-  #
-  # This Job writes both credentials to the RUNNING server with kcadm on every
-  # install and upgrade, then proves the result by making the same two grants
-  # the registry and registry-seed make. A deploy that would leave those
-  # services unable to authenticate fails here instead, naming the grant.
-  # -------------------------------------------------------------------------
-  reconcileCredentials:
-    enabled: true
-    # Must match the `realm` in the realm JSON above.
-    realm: sunbird-rc
-    # The confidential client the registry authenticates as.
-    adminClientId: admin-api
-    # The account registry-seed writes participants as.
-    seedUsername: no-user
-    # Realm roles that account must hold. Every schema the registry ships gates
-    # writes on `registryOperator` through its `_osConfig.roles`; without it the
-    # registry rejects each write with "User is not allowed to perform the
-    # operation on this entity" -- an authorization failure that looks nothing
-    # like one, since the token itself is valid.
-    seedUserRoles:
-      - registryOperator
-    # The public client the password grant is verified through. Not written
-    # to - it only has to exist and allow direct access grants.
-    verifyClientId: registry-frontend
-    # How long to wait for the realm endpoint to answer before giving up.
-    timeoutSeconds: 300
-    backoffLimit: 2
-    resources:
-      requests:
-        cpu: 50m
-        memory: 128Mi
-      limits:
-        cpu: 500m
-        memory: 512Mi
-
-# Lets a caller behind an ingress obtain a token whose `iss` matches what the
-# registry validates, via X-Forwarded-Host / X-Forwarded-Proto. Matches compose.
-# If you enable ingress, the controller must actually set those headers.
-proxyAddressForwarding: true
-
-# WildFly-based Keycloak is memory-hungry; Sunbird requests 500m/2G with no
-# ceiling. Limits are mandatory in this repo, so it gets one.
-resources:
-  requests:
-    cpu: 500m
-    memory: 1Gi
-  limits:
-    cpu: "1"
-    memory: 2Gi
-
-# ---------------------------------------------------------------------------
-# Probes
-#
-# These follow Sunbird's own Helm chart rather than the compose healthcheck:
-# compose curls the WildFly management port (9990), which this chart does not
-# expose. Readiness instead checks that Keycloak is really serving /auth.
-#
-# First start imports the realm and runs schema migrations, so startupProbe
-# carries the slow path and liveness stays tight.
-# ---------------------------------------------------------------------------
-startupProbe:
-  enabled: true
-  httpGet:
-    path: /auth/
-    port: http
-  initialDelaySeconds: 20
-  periodSeconds: 10
-  timeoutSeconds: 10
-  failureThreshold: 30
-
-livenessProbe:
-  enabled: true
-  tcpSocket:
-    port: http
-  initialDelaySeconds: 15
-  periodSeconds: 30
-  timeoutSeconds: 10
-  failureThreshold: 10
-
-readinessProbe:
-  enabled: true
-  httpGet:
-    path: /auth/
-    port: http
-  initialDelaySeconds: 30
-  periodSeconds: 30
-  timeoutSeconds: 10
-  failureThreshold: 10
-
-# This image runs as the jboss user and writes into its own directories, so
-# readOnlyRootFilesystem needs extra volumes to work. Off by default.
+# SecurityContext for the entire Pod. Every container running in the Pod will inherit this SecurityContext. This might be relevant when other components of the environment inject additional containers into running Pods (service meshes are the most prominent example for this)
 podSecurityContext:
-  enabled: false
   fsGroup: 1000
-  runAsUser: 1000
-  runAsGroup: 1000
-  runAsNonRoot: true
 
+# SecurityContext for the Keycloak container
 securityContext:
-  enabled: false
-  allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  runAsUser: 1000
   runAsNonRoot: true
-  capabilities:
-    drop:
-      - ALL
 
+# Additional init containers, e. g. for providing custom themes
+extraInitContainers: ""
+
+# When using service meshes which rely on a sidecar, it may be necessary to skip init containers altogether,
+# since the sidecar doesn't start until the init containers are done, and the sidecar may be required
+# for network access.
+# For example, Istio in strict mTLS mode prevents the dbchecker init container from ever completing
+skipInitContainers: false
+
+# Additional sidecar containers, e. g. for a database proxy, such as Google's cloudsql-proxy
+extraContainers: ""
+
+# Lifecycle hooks for the Keycloak container
+lifecycleHooks: |
+#  postStart:
+#    exec:
+#      command:
+#        - /bin/sh
+#        - -c
+#        - ls
+
+# Termination grace period in seconds for Keycloak shutdown. Clusters with a large cache might need to extend this to give Infinispan more time to rebalance
+terminationGracePeriodSeconds: 60
+
+# The internal Kubernetes cluster domain
+clusterDomain: cluster.local
+
+## Overrides the default entrypoint of the Keycloak container
+command: []
+
+## Overrides the default args for the Keycloak container
+args: []
+
+# Additional environment variables for Keycloak
+extraEnv: ""
+  # - name: KC_LOG_LEVEL
+  #   value: DEBUG
+
+# Additional environment variables for Keycloak mapped from Secret or ConfigMap
+extraEnvFrom: ""
+
+#  Pod priority class name
+priorityClassName: ""
+
+# Pod affinity
+affinity: |
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            {{- include "keycloak.selectorLabels" . | nindent 10 }}
+          matchExpressions:
+            - key: app.kubernetes.io/component
+              operator: NotIn
+              values:
+                - test
+        topologyKey: kubernetes.io/hostname
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              {{- include "keycloak.selectorLabels" . | nindent 12 }}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: NotIn
+                values:
+                  - test
+          topologyKey: topology.kubernetes.io/zone
+
+# Topology spread constraints template
+topologySpreadConstraints:
+
+# Node labels for Pod assignment
 nodeSelector: {}
+
+# Node taints to tolerate
 tolerations: []
-affinity: {}
+
+# Additional Pod labels
 podLabels: {}
+
+# Additional Pod annotations
 podAnnotations: {}
 
-# ---------------------------------------------------------------------------
-# Dependency waiting
-#
-# Kubernetes has no equivalent of compose's `depends_on: condition:
-# service_healthy`. Without these init containers the pod starts before its
-# dependencies are up, fails, and crashloops with backoff - which recovers on
-# its own but makes a first install look broken.
-# ---------------------------------------------------------------------------
-waitFor:
-  enabled: true
-  image:
-    registry: docker.io
-    repository: busybox
-    tag: "1.37"
-    pullPolicy: IfNotPresent
-  timeoutSeconds: 300
-  intervalSeconds: 3
-  resources:
-    requests:
-      cpu: 10m
-      memory: 16Mi
-    limits:
-      cpu: 50m
-      memory: 32Mi
-  # Wait for the database. Host and port come from `database` above, so there is
-  # nothing to keep in sync.
-  database: true
-  # Extra checks, if this Keycloak depends on anything else.
-  extraTcp: []
-  extraHttp: []
+# Liveness probe configuration
+livenessProbe: |
+  httpGet:
+    path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/health/live'
+    port: '{{ .Values.http.internalPort }}'
+    scheme: '{{ .Values.http.internalScheme }}'
+  initialDelaySeconds: 0
+  timeoutSeconds: 5
 
-# Extra init containers, appended after the waitFor ones. Rendered verbatim.
-extraInitContainers: []
+# Readiness probe configuration
+readinessProbe: |
+  httpGet:
+    path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/health/ready'
+    port: '{{ .Values.http.internalPort }}'
+    scheme: '{{ .Values.http.internalScheme }}'
+  initialDelaySeconds: 10
+  timeoutSeconds: 1
 
-# Extra volumes and mounts, rendered verbatim. For certificates, extra config,
-# or a writable scratch directory when readOnlyRootFilesystem is enabled.
-extraVolumes: []
-extraVolumeMounts: []
+# Startup probe configuration
+startupProbe: |
+  httpGet:
+    path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/health'
+    port: '{{ .Values.http.internalPort }}'
+    scheme: '{{ .Values.http.internalScheme }}'
+  initialDelaySeconds: 15
+  timeoutSeconds: 1
+  failureThreshold: 60
+  periodSeconds: 5
 
-# ---------------------------------------------------------------------------
-# PodDisruptionBudget
-#
-# Caps voluntary disruptions - node drains, cluster upgrades, autoscaler
-# scale-down. Disabled by default because with a single replica a PDB of
-# minAvailable: 1 blocks drains entirely; the render fails if you enable it
-# anyway without acknowledging that.
-# ---------------------------------------------------------------------------
-podDisruptionBudget:
+# Pod resource requests and limits
+resources: {}
+  # requests:
+  #   cpu: "500m"
+  #   memory: "1024Mi"
+  # limits:
+  #   cpu: "500m"
+  #   memory: "1024Mi"
+
+# Add additional volumes, e. g. for custom themes
+extraVolumes: ""
+
+# Add volume claim templates to the StatefulSet, e. g. for dynamic provisioning
+volumeClaimTemplates: ""
+  # - metadata:
+  #     name: themes
+  #   spec:
+  #     accessModes: [ "ReadWriteOncePod" ]
+  #     storageClassName: "my-storage-class"
+  #     resources:
+  #       requests:
+  #         storage: 1Gi
+
+# Add additional volumes mounts, e. g. for custom themes
+extraVolumeMounts: ""
+
+# Add additional ports, e. g. for admin console or exposing JGroups ports
+extraPorts: []
+
+# Pod disruption budget
+podDisruptionBudget: {}
+#  maxUnavailable: 1
+#  minAvailable: 1
+
+# Annotations for the StatefulSet
+statefulsetAnnotations: {}
+
+# Additional labels for the StatefulSet
+statefulsetLabels: {}
+
+# Configuration for secrets that should be created
+secrets: {}
+  # mysecret:
+  #   type: {}
+  #   annotations: {}
+  #   labels: {}
+  #   stringData: {}
+  #   data: {}
+
+service:
+  # Annotations for HTTP service
+  annotations: {}
+  # Additional labels for HTTP Service
+  labels: {}
+  # key: value
+  # The Service type
+  type: ClusterIP
+  # Optional IP for the load balancer. Used for services of type LoadBalancer only
+  loadBalancerIP: ""
+  # The http Service port
+  httpPort: 80
+  # The HTTP Service node port if type is NodePort
+  httpNodePort: null
+  # The HTTPS Service port
+  httpsPort: 8443
+  # The HTTPS Service node port if type is NodePort
+  httpsNodePort: null
+  # Additional Service ports, e. g. for custom admin console
+  extraPorts: []
+  # When using Service type LoadBalancer, you can restrict source ranges allowed
+  # to connect to the LoadBalancer, e. g. will result in Security Groups
+  # (or equivalent) with inbound source ranges allowed to connect
+  loadBalancerSourceRanges: []
+  # When using Service type LoadBalancer or NodePort, you can preserve the source IP seen in the container
+  # by changing the default (Cluster) to be Local.
+  # See https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip
+  externalTrafficPolicy: "Cluster"
+  # Controls how traffic from internal sources is routed. Valid values: Cluster, Local.
+  # See https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/
+  internalTrafficPolicy: ""
+  # Session affinity
+  # See https://kubernetes.io/docs/concepts/services-networking/service/#proxy-mode-userspace
+  sessionAffinity: ""
+  # Session affinity config
+  sessionAffinityConfig: {}
+
+serviceHeadless:
+  # Annotations for headless service
+  annotations: {}
+  # Additional labels for headless service
+  labels: {}
+  # Add additional ports to the headless service, e. g. for admin console or exposing JGroups ports
+  extraPorts: []
+
+# -- Expose the service via gateway-api HTTPRoute
+# Requires Gateway API resources and suitable controller installed within the cluster
+# (see: https://gateway-api.sigs.k8s.io/guides/)
+httpRoute:
+  # HTTPRoute enabled.
   enabled: false
-  minAvailable: 1
-  # Set one or the other, not both.
-  maxUnavailable: ""
-  # Enable a PDB with a single replica anyway, accepting that node drains block.
-  allowSingleReplica: false
+  # Additional HTTPRoute labels
+  labels: {}
+  # HTTPRoute annotations.
+  annotations: {}
+  # The Service port targeted by the HTTPRoute, MUST BE AN NUMBER
+  servicePort: 80
+  # Which Gateways this Route is attached to.
+  parentRefs:
+    - name: gateway
+      sectionName: http
+    # namespace: default
+  # Hostnames matching HTTP header.
+  hostnames:
+    - chart-example.local
+  # List of rules and filters applied.
+  rules:
+    - matches:
+      - path:
+          type: PathPrefix
+          value: '{{ tpl .Values.http.relativePath $ | trimSuffix "/" }}/'
 
-# ---------------------------------------------------------------------------
-# `helm test` checks
-#
-#   helm test <release> -n <namespace>
-#
-# Runs after install to confirm the service actually answers, which is the
-# difference between "the pod is running" and "the deployment works".
-# ---------------------------------------------------------------------------
-tests:
-  enabled: true
+  # -- Create a ListenerSet resource to attach listeners to an existing Gateway
+  # without requiring write access to the Gateway resource itself. Useful for
+  # namespace-level configuration where app owners do not have Gateway write access.
+  # When enabled, the HTTPRoute parentRefs are auto-derived from the ListenerSet name,
+  # and hostnames are derived from listener hostnames; httpRoute.parentRefs and
+  # httpRoute.hostnames are unused.
+  listenerSet:
+    # If `true`, a ListenerSet resource is created alongside the HTTPRoute
+    enabled: false
+    # Additional ListenerSet labels
+    labels: {}
+    # ListenerSet annotations
+    annotations: {}
+    # The Gateway this ListenerSet attaches to
+    parentRef:
+      name: gateway
+      # namespace: envoy-gateway-system
+    # Listeners to attach to the Gateway. Passed through as-is.
+    # Listener hostnames are used to populate the HTTPRoute hostnames field.
+    listeners: []
+    # - name: http
+    #   hostname: keycloak.example.com
+    #   port: 80
+    #   protocol: HTTP
+    #   allowedRoutes:
+    #     namespaces:
+    #       from: Same
+
+  # HTTPRoute for console only (/auth/admin)
+  console:
+    # If `true`, an HTTPRoute is created for console path only
+    enabled: false
+    # Additional HTTPRoute labels
+    labels: {}
+    # HTTPRoute annotations.
+    annotations: {}
+    # Which Gateways this Route is attached to.
+    parentRefs:
+      - name: gateway
+        sectionName: http
+      # namespace: default
+    # Hostnames matching HTTP header.
+    hostnames:
+      - chart-example.local
+    # List of rules and filters applied.
+    rules:
+      - matches:
+        - path:
+            type: PathPrefix
+            value: '{{ tpl .Values.http.relativePath $ | trimSuffix "/" }}/admin'
+
+ingress:
+  # If `true`, an Ingress is created
+  enabled: false
+  # The name of the Ingress Class associated with this ingress
+  ingressClassName: ""
+  # The Service port targeted by the Ingress
+  servicePort: http
+  # Ingress annotations
+  annotations: {}
+    ## Resolve HTTP 502 error using ingress-nginx:
+    ## See https://www.ibm.com/support/pages/502-error-ingress-keycloak-response
+    # nginx.ingress.kubernetes.io/proxy-buffer-size: 128k
+
+  # Additional Ingress labels
+  labels: {}
+   # List of rules for the Ingress
+  rules:
+    -
+      # Ingress host
+      host: '{{ .Release.Name }}.keycloak.example.com'
+      # Paths for the host
+      paths:
+        - path: '{{ tpl .Values.http.relativePath $ | trimSuffix "/" }}/'
+          pathType: Prefix
+          # serviceName: ""  # Optional: Override backend service name (e.g., for AWS ALB action annotations)
+          # servicePort: ""  # Optional: Override backend service port name
+  # TLS configuration
+  tls: []
+  #  - hosts:
+  #      - keycloak.example.com
+  #    secretName: ""
+
+  # ingress for console only (/auth/admin)
+  console:
+    # If `true`, an Ingress is created for console path only
+    enabled: false
+    # The name of Ingress Class associated with the console ingress only
+    ingressClassName: ""
+    # Ingress annotations for console ingress only
+    # Useful to set nginx.ingress.kubernetes.io/whitelist-source-range particularly
+    annotations: {}
+    # Additional Ingress labels for console path only
+    labels: {}
+    rules:
+      -
+        # Ingress host
+        host: '{{ .Release.Name }}.keycloak.example.com'
+        # Paths for the host
+        paths:
+          - path: '{{ tpl .Values.http.relativePath $ | trimSuffix "/" }}/admin'
+            pathType: Prefix
+            # serviceName: ""  # Optional: Override backend service name (e.g., for AWS ALB action annotations)
+            # servicePort: ""  # Optional: Override backend service port name
+
+    # Console TLS configuration
+    tls: []
+    # - hosts:
+    #     - console.keycloak.example.com
+    #   secretName: ""
+
+## Network policy configuration
+# https://kubernetes.io/docs/concepts/services-networking/network-policies/
+networkPolicy:
+  # If true, the Network policies are deployed
+  enabled: false
+
+  # Additional Network policy labels
+  labels: {}
+
+  # Define all other external allowed source
+  # See https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.25/#networkpolicypeer-v1-networking-k8s-io
+  extraFrom: []
+
+  # Define egress networkpolicies for the Keycloak pods (external database for example)
+  # See https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.25/#networkpolicyegressrule-v1-networking-k8s-io
+  # egress:
+  #   - to:
+  #       - ipBlock:
+  #           cidr: 192.168.1.30/32
+  #     ports:
+  #       - protocol: TCP
+  #         port: 3306
+  egress: []
+
+route:
+  # If `true`, an OpenShift Route is created
+  enabled: false
+  # Path for the Route
+  path: /
+  # Route annotations
+  annotations: {}
+  # Additional Route labels
+  labels: {}
+  # Host name for the Route
+  host: ""
+  # TLS configuration
+  tls:
+    # If `true`, TLS is enabled for the Route
+    enabled: true
+    # Insecure edge termination policy of the Route. Can be `None`, `Redirect`, or `Allow`
+    insecureEdgeTerminationPolicy: Redirect
+    # TLS termination of the route. Can be `edge`, `passthrough`, or `reencrypt`
+    termination: edge
+
+dbchecker:
+  enabled: false
   image:
-    registry: docker.io
-    repository: busybox
-    tag: "1.37"
+    # Docker image used to check Database readiness at startup
+    repository: docker.io/busybox
+    # Image tag for the dbchecker image
+    tag: 1.37
+    # Image pull policy for the dbchecker image
+    pullPolicy: IfNotPresent
+  # SecurityContext for the dbchecker container
+  securityContext:
+    allowPrivilegeEscalation: false
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+  # Resource requests and limits for the dbchecker container
   resources:
     requests:
-      cpu: 10m
-      memory: 16Mi
+      cpu: "20m"
+      memory: "32Mi"
     limits:
-      cpu: 50m
-      memory: 32Mi
-  # Realm the test expects to find. Only used when realmImport.enabled.
-  realm: sunbird-rc
+      cpu: "20m"
+      memory: "32Mi"
 
+database:
+  # don't create secret for db password. Instead use existing k8s secret
+  # existingSecret: "my-existent-dbpass-secret"
+  # existingSecretKey: "password"
+  existingSecret: ""
+  existingSecretKey: ""
+  # E.g. dev-file, dev-mem, mariadb, mssql, mysql, oracle or postgres
+  vendor:
+  hostname:
+  port:
+  database:
+  username:
+  password:
 
-# Extra non-secret configuration, exposed as a ConfigMap and injected with
-# envFrom. The database and admin settings above render as explicit env vars,
-# so they do not belong here.
-envConfig: {}
-  # JAVA_OPTS_APPEND: "-Xms512m -Xmx1024m"
+cache:
+  # Use "custom" to disable automatic cache configuration
+  stack: default
 
-# Extra env vars from specific Secret keys, beyond the two wired above.
-secretEnv: {}
-extraEnv: []
-envFromSecrets: []
+proxy:
+  enabled: true
+  mode: forwarded
+  http:
+    enabled: true
 
-commonLabels: {}
-commonAnnotations: {}
+metrics:
+  enabled: true
+
+health:
+  enabled: true
+
+http:
+  # For backwards compatibility reasons we set this to the value used by previous Keycloak versions.
+  relativePath: "/auth"
+  # Set the relative path for Keycloak's management interface (KC_HTTP_MANAGEMENT_RELATIVE_PATH).
+  # This controls the path prefix for health and metrics endpoints served on the management port (9000).
+  # When empty, the env var is not set and Keycloak inherits the value from `http.relativePath`.
+  # Set to "/" to serve management endpoints at the root (e.g. /health, /metrics).
+  managementRelativePath: ""
+  internalPort: http-internal
+  internalScheme: HTTP
+
+serviceMonitor:
+  # If `true`, a ServiceMonitor resource for the prometheus-operator is created
+  enabled: false
+  # Optionally sets a target namespace in which to deploy the ServiceMonitor resource
+  namespace: ""
+  # Optionally sets a namespace for the ServiceMonitor
+  namespaceSelector: {}
+  # Annotations for the ServiceMonitor
+  annotations: {}
+  # Additional labels for the ServiceMonitor
+  labels: {}
+  # Interval at which Prometheus scrapes metrics
+  interval: 10s
+  # Timeout for scraping
+  scrapeTimeout: 10s
+  # Relabelings for the Servicemonitor
+  relabelings: []
+  # metricRelabelings for the Servicemonitor
+  metricRelabelings: []
+  # The path at which metrics are served
+  path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/metrics'
+  # The Service port at which metrics are served
+  port: '{{ .Values.http.internalPort }}'
+  # The scheme to use for scraping metrics ("http" or "https"); if not set, the `http.internalScheme` value is used
+  scheme: ""
+
+extraServiceMonitor:
+  # If `true`, a ServiceMonitor resource for the prometheus-operator is created
+  enabled: false
+  # Optionally sets a target namespace in which to deploy the ServiceMonitor resource
+  namespace: ""
+  # Optionally sets a namespace for the ServiceMonitor
+  namespaceSelector: {}
+  # Annotations for the ServiceMonitor
+  annotations: {}
+  # Additional labels for the ServiceMonitor
+  labels: {}
+  # Interval at which Prometheus scrapes metrics
+  interval: 10s
+  # Timeout for scraping
+  scrapeTimeout: 10s
+  # Relabelings for the Servicemonitor
+  relabelings: []
+  # metricRelabelings for the Servicemonitor
+  metricRelabelings: []
+  # The path at which metrics are served
+  path: '{{ tpl (coalesce .Values.http.managementRelativePath .Values.http.relativePath) $ | trimSuffix "/" }}/metrics'
+  # The Service port at which metrics are served
+  port: '{{ .Values.http.internalPort }}'
+  # The scheme to use for scraping metrics ("http" or "https"); if not set, the `http.internalScheme` value is used
+  scheme: ""
+
+prometheusRule:
+  # If `true`, a PrometheusRule resource for the prometheus-operator is created
+  enabled: false
+  # Optionally sets a target namespace in which to deploy the ServiceMonitor resource
+  namespace: ""
+  # Annotations for the PrometheusRule
+  annotations: {}
+  # Additional labels for the PrometheusRule
+  labels: {}
+  # List of rules for Prometheus
+  rules: []
+  # - alert: keycloak-IngressHigh5xxRate
+  #   annotations:
+  #     message: The percentage of 5xx errors for keycloak over the last 5 minutes is over 1%.
+  #   expr: |
+  #     (
+  #       sum(
+  #         rate(
+  #           nginx_ingress_controller_response_duration_seconds_count{exported_namespace="mynamespace",ingress="mynamespace-keycloak",status=~"5[0-9]{2}"}[1m]
+  #         )
+  #       )
+  #       /
+  #       sum(
+  #         rate(
+  #           nginx_ingress_controller_response_duration_seconds_count{exported_namespace="mynamespace",ingress="mynamespace-keycloak"}[1m]
+  #         )
+  #       )
+  #     ) * 100 > 1
+  #   for: 5m
+  #   labels:
+  #     severity: warning
+
+autoscaling:
+  # If `true`, an autoscaling/v2 HorizontalPodAutoscaler resource is created (requires Kubernetes 1.23 or above)
+  # Autoscaling seems to be most reliable when using KUBE_PING service discovery (see README for details)
+  # This disables the `replicas` field in the StatefulSet
+  enabled: false
+  # Additional HorizontalPodAutoscaler labels
+  labels: {}
+  # The minimum and maximum number of replicas for the Keycloak StatefulSet
+  minReplicas: 3
+  maxReplicas: 10
+  # The metrics to use for scaling
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 80
+  # The scaling policy to use. This will scale up quickly but only scale down a single Pod per 5 minutes.
+  # This is important because caches are usually only replicated to 2 Pods and if one of those Pods is terminated this will give the cluster time to recover.
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 300
+
+test:
+  # If `true`, test resources are created
+  enabled: false
+  image:
+    # The image for the test Pod
+    repository: docker.io/selenium/standalone-chromium
+    # The tag for the test Pod image
+    tag: "147.0"
+    # The image pull policy for the test Pod image
+    pullPolicy: IfNotPresent
+  # SecurityContext for the entire test Pod
+  podSecurityContext:
+    fsGroup: 1200  # UID of seluser in selenium/standalone-chromium
+  # SecurityContext for the test container
+  securityContext:
+    runAsUser: 1200  # UID of seluser in selenium/standalone-chromium
+    runAsNonRoot: true
+  # See https://helm.sh/docs/topics/charts_hooks/#hook-deletion-policies
+  deletionPolicy: before-hook-creation
+
+## -- Extra Kubernetes objects to deploy with the helm chart
+extraManifests: []
+  # - |
+  #     apiVersion: v1
+  #     kind: ConfigMap
+  #     metadata:
+  #       name: {{ include "keycloak.fullname" . }}-tpl
+  #     data:
+  #       foo: bar
+  # -   apiVersion: v1
+  #     kind: ConfigMap
+  #     metadata:
+  #       name: "{{ include \"keycloak.fullname\" . }}-tpl"
+  #     data:
+  #       foo: bar
