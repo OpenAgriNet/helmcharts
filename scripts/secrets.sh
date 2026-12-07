@@ -176,6 +176,11 @@ postgresql-uptime-tracker:
   username: 'uptime_tracker'
   password: $(q "$(password)")
 
+# namespaces: postgresql (the unified cluster's superuser; cluster.superuserSecret)
+postgres-superuser:
+  username: 'postgres'
+  password: $(q "$(password)")
+
 EOF
   local sign_private sign_public
   keypair ed25519; sign_private="$private" sign_public="$public"
