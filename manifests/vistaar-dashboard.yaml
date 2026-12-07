@@ -1,0 +1,337 @@
+# Vistaar dashboard stack (prod: dashboard-vistaar.da.gov.in on bh-prod-telemetry),
+# monitoring the bv-dev services. Six workloads in namespace vistaar-dashboard:
+#
+#   vistaar-dashboard        UI (nginx :8881); config.js written from env at start
+#   vistaar-query-service    /v1 API (:4000), reads vistaar_telemetry
+#   vistaar-telemetry-processor  cron: winston_logs -> tables, MVs, leaderboard
+#   watchtower               /api uptime checks (:3000), own DB uptime_tracker
+#   vistaar-telemetry        ingest (:8181), writes events into winston_logs
+#   langfuse-report          daily crond: Langfuse -> vistaar_telemetry
+#
+# Settings: every key the six read lives in vistaar-dashboard.env (one Secret,
+# envFrom on all). Keys two services read differently (PORT, NODE_ENV, DB_*)
+# are set per Deployment below. Database logins come from OpenBao:
+# postgresql-vistaar-telemetry and postgresql-uptime-tracker (config/<env>).
+#
+# Deploy, from this directory:
+#   kubectl apply -f vistaar-dashboard.yaml
+#   kubectl -n vistaar-dashboard create secret docker-registry ghcr-pull-secret \
+#     --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token-with-read:packages>
+#   kubectl -n vistaar-dashboard create secret generic vistaar-dashboard-env --from-env-file=vistaar-dashboard.env
+#
+# Changed a value? Recreate the Secret and restart:
+#   kubectl -n vistaar-dashboard create secret generic vistaar-dashboard-env --from-env-file=vistaar-dashboard.env \
+#     --dry-run=client -o yaml | kubectl apply -f -
+#   kubectl -n vistaar-dashboard rollout restart deploy
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vistaar-dashboard
+---
+# UI: nginx serving the built app; its entrypoint writes config.js from
+# KEYCLOAK_*, API_SERVER_URL, WATCHTOWER_BASE_URL and WATCHTOWER_JWT.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vistaar-dashboard
+  namespace: vistaar-dashboard
+  labels: {app: vistaar-dashboard}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: vistaar-dashboard}
+  template:
+    metadata:
+      labels: {app: vistaar-dashboard}
+    spec:
+      containers:
+        - name: dashboard
+          image: docker.io/krutika03/vistaar-dashboard-app:bv-dev-rc1
+          imagePullPolicy: Always
+          ports: [{name: http, containerPort: 8881}]
+          envFrom: [{secretRef: {name: vistaar-dashboard-env}}]
+          readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /, port: http}, initialDelaySeconds: 10, periodSeconds: 20}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+---
+# /v1 API. Routes keep the /v1 prefix (the ingress does not strip it).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vistaar-query-service
+  namespace: vistaar-dashboard
+  labels: {app: vistaar-query-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: vistaar-query-service}
+  template:
+    metadata:
+      labels: {app: vistaar-query-service}
+    spec:
+      containers:
+        - name: query-service
+          image: docker.io/krutika03/vistaar-query-service:bv-dev-rc2
+          imagePullPolicy: Always
+          ports: [{name: http, containerPort: 4000}]
+          envFrom: [{secretRef: {name: vistaar-dashboard-env}}]
+          env:
+            - {name: PORT, value: "4000"}
+            - {name: NODE_ENV, value: production}
+            - {name: DB_HOST, value: postgresql-rw.postgresql.svc.cluster.local}
+            - {name: DB_PORT, value: "5432"}
+            - {name: DB_NAME, value: vistaar_telemetry}
+            - {name: DB_USER, value: vistaar_telemetry}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgresql-vistaar-telemetry, key: password}}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /health, port: http}, initialDelaySeconds: 20, periodSeconds: 20}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 1Gi}
+---
+# Cron worker: turns raw events into the dashboard tables and materialized views.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vistaar-telemetry-processor
+  namespace: vistaar-dashboard
+  labels: {app: vistaar-telemetry-processor}
+spec:
+  replicas: 1   # one only: the cron jobs must not run twice
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: vistaar-telemetry-processor}
+  template:
+    metadata:
+      labels: {app: vistaar-telemetry-processor}
+    spec:
+      containers:
+        - name: processor
+          image: docker.io/krutika03/vistaar-telemetry-processor:bv-dev-rc1
+          imagePullPolicy: Always
+          ports: [{name: http, containerPort: 3000}]
+          envFrom: [{secretRef: {name: vistaar-dashboard-env}}]
+          env:
+            - {name: PORT, value: "3000"}
+            - {name: NODE_ENV, value: production}
+            - {name: DB_HOST, value: postgresql-rw.postgresql.svc.cluster.local}
+            - {name: DB_PORT, value: "5432"}
+            - {name: DB_NAME, value: vistaar_telemetry}
+            - {name: DB_USER, value: vistaar_telemetry}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgresql-vistaar-telemetry, key: password}}
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 2Gi}
+---
+# /api uptime tracker. Creates its own tables in uptime_tracker at start.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchtower
+  namespace: vistaar-dashboard
+  labels: {app: watchtower}
+spec:
+  replicas: 1   # one only: it schedules the checks itself
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: watchtower}
+  template:
+    metadata:
+      labels: {app: watchtower}
+    spec:
+      containers:
+        - name: watchtower
+          image: docker.io/krutika03/watchtower:bv-dev-rc1
+          imagePullPolicy: Always
+          ports: [{name: http, containerPort: 3000}]
+          envFrom: [{secretRef: {name: vistaar-dashboard-env}}]
+          env:
+            - {name: PORT, value: "3000"}
+            # development: allows checking in-cluster / private addresses.
+            - {name: NODE_ENV, value: development}
+            - {name: DB_HOST, value: postgresql-rw.postgresql.svc.cluster.local}
+            - {name: DB_PORT, value: "5432"}
+            - {name: DB_NAME, value: uptime_tracker}
+            - {name: DB_USER, value: uptime_tracker}
+            - {name: DB_SSL, value: "false"}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgresql-uptime-tracker, key: password}}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /health, port: http}, initialDelaySeconds: 30, periodSeconds: 20}
+          resources:
+            requests: {cpu: 25m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+# Ingest: receives telemetry from the API and UI, writes it into winston_logs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vistaar-telemetry
+  namespace: vistaar-dashboard
+  labels: {app: vistaar-telemetry}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: vistaar-telemetry}
+  template:
+    metadata:
+      labels: {app: vistaar-telemetry}
+    spec:
+      containers:
+        - name: telemetry
+          image: docker.io/krutika03/vistaar-telemetry-service:bv-dev-rc1
+          imagePullPolicy: Always
+          ports: [{name: http, containerPort: 8181}]
+          envFrom: [{secretRef: {name: vistaar-dashboard-env}}]
+          env:
+            - {name: telemetry_service_port, value: "8181"}
+            - name: postgres_url
+              valueFrom: {secretKeyRef: {name: postgresql-vistaar-telemetry, key: uri}}
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          livenessProbe: {tcpSocket: {port: http}, initialDelaySeconds: 15, periodSeconds: 20}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+---
+# Daily report schedule: 09:00 IST, for the previous IST day. Replaces the image's crontab.
+# Changed it? kubectl apply, then: kubectl -n vistaar-dashboard rollout restart deploy/langfuse-report
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langfuse-report-crontab
+  namespace: vistaar-dashboard
+data:
+  root: |
+    0 9 * * * cd /app && /usr/local/bin/node index.js >> /app/logs/cron.log 2>&1
+---
+# Daily report: BusyBox crond runs index.js on the schedule above (TZ=Asia/Kolkata).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: langfuse-report
+  namespace: vistaar-dashboard
+  labels: {app: langfuse-report}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: langfuse-report}
+  template:
+    metadata:
+      labels: {app: langfuse-report}
+    spec:
+      containers:
+        - name: langfuse-report
+          image: docker.io/krutika03/langfuse-daily-tool-report:bv-dev-rc2
+          imagePullPolicy: Always
+          envFrom: [{secretRef: {name: vistaar-dashboard-env}}]
+          env:
+            - {name: TZ, value: Asia/Kolkata}
+            - name: POSTGRES_DSN
+              valueFrom: {secretKeyRef: {name: postgresql-vistaar-telemetry, key: uri}}
+          volumeMounts:
+            - {name: crontab, mountPath: /etc/crontabs/root, subPath: root, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+      volumes:
+        - name: crontab
+          configMap: {name: langfuse-report-crontab, defaultMode: 384}   # 384 = 0600
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vistaar-dashboard
+  namespace: vistaar-dashboard
+spec:
+  selector: {app: vistaar-dashboard}
+  ports: [{name: http, port: 8881, targetPort: http}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vistaar-query-service
+  namespace: vistaar-dashboard
+  annotations:
+    # Prod nginx allows 600 s (exports, long queries).
+    konghq.com/read-timeout: "600000"
+    konghq.com/write-timeout: "600000"
+    konghq.com/connect-timeout: "60000"
+spec:
+  selector: {app: vistaar-query-service}
+  ports: [{name: http, port: 4000, targetPort: http}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: watchtower
+  namespace: vistaar-dashboard
+spec:
+  selector: {app: watchtower}
+  ports: [{name: http, port: 3000, targetPort: http}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vistaar-telemetry
+  namespace: vistaar-dashboard
+spec:
+  selector: {app: vistaar-telemetry}
+  ports: [{name: http, port: 8181, targetPort: http}]
+---
+# Same routing as prod's nginx: / UI, /v1 query service, /api watchtower; no prefix strip.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vistaar-dashboard
+  namespace: vistaar-dashboard
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: kong
+  tls: [{hosts: [dashboard.15.252.120.61.sslip.io], secretName: vistaar-dashboard-tls}]
+  rules:
+    - host: dashboard.15.252.120.61.sslip.io
+      http:
+        paths:
+          - {path: /v1, pathType: Prefix, backend: {service: {name: vistaar-query-service, port: {name: http}}}}
+          - {path: /api, pathType: Prefix, backend: {service: {name: watchtower, port: {name: http}}}}
+          - {path: /, pathType: Prefix, backend: {service: {name: vistaar-dashboard, port: {name: http}}}}
+---
+# oan-ui posts telemetry to its own origin (/observability-service); send that path to the ingest.
+# No tls block: Kong serves the oan host's certificate from the oan-ui Ingress.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vistaar-telemetry-oan-ui
+  namespace: vistaar-dashboard
+spec:
+  ingressClassName: kong
+  rules:
+    - host: oan.15.252.120.61.sslip.io
+      http:
+        paths:
+          - {path: /observability-service, pathType: Prefix, backend: {service: {name: vistaar-telemetry, port: {name: http}}}}
+---
+# Ingest for browser-side telemetry (oan-ui). In-cluster callers use
+# http://vistaar-telemetry.vistaar-dashboard.svc.cluster.local:8181.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vistaar-telemetry
+  namespace: vistaar-dashboard
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: kong
+  tls: [{hosts: [telemetry.15.252.120.61.sslip.io], secretName: vistaar-telemetry-tls}]
+  rules:
+    - host: telemetry.15.252.120.61.sslip.io
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: vistaar-telemetry, port: {name: http}}}}

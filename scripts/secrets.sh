@@ -163,6 +163,20 @@ postgresql-langfuse:
   password: $(q "$(password)")
 
 EOF
+  pw="$(password)"
+  cat <<EOF
+# namespaces: postgresql, vistaar-dashboard (uri for the ingest and langfuse-report)
+postgresql-vistaar-telemetry:
+  username: 'vistaar_telemetry'
+  password: $(q "$pw")
+  uri: $(q "$(dsn vistaar_telemetry "$pw" "$unified_host" vistaar_telemetry)")
+
+# namespaces: postgresql, vistaar-dashboard (watchtower)
+postgresql-uptime-tracker:
+  username: 'uptime_tracker'
+  password: $(q "$(password)")
+
+EOF
   local sign_private sign_public
   keypair ed25519; sign_private="$private" sign_public="$public"
   keypair x25519

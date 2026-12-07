@@ -112,6 +112,8 @@ ruvector.db
 /api-collection/*environment*.json
 
 bharat-oan-api.env
+# Filled settings of manifests/vistaar-dashboard.yaml (secrets).
+vistaar-dashboard.env
 !charts/cloudnative-pg-operator/charts/
 !charts/cloudnative-pg-operator/charts/**
 !charts/cloudnative-pg-operator/Chart.lock
