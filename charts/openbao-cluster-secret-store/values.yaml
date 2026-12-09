@@ -67,5 +67,10 @@ auth:
   serviceAccount:
     name: external-secrets
     namespace: external-secrets
+    # The aud claim ESO requests for the token. Must match the OpenBao role's
+    # bound audience (auth/kubernetes/role/<role> audience=...). Unset, ESO
+    # defaults to "vault", which the role rejects -> store InvalidProviderConfig.
+    audiences:
+      - https://kubernetes.default.svc
 
 commonLabels: {}
