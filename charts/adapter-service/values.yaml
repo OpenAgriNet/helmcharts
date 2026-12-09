@@ -495,7 +495,14 @@ adapterKeys:
   network-adapter: network-adapter-keys
   provider-adapter: network-adapter-keys
   # The provider tier's upstream credentials, loaded as env vars in single-adapter mode.
+  #
+  # PMFBY insurance (openagrinet:SchemeApplication) needs these in the provider
+  # Secret beside the FGMS pair (PMFBY_ACCESS_UID / PMFBY_ACCESS_PWD): PMFBY_MOBILE,
+  # PMFBY_PASSWORD and PMFBY_OTP_PASSWORD (the NIC login) and PMFBY_AUTH_TOKEN (the
+  # farmerMobileExists follow-up's query credential). Add __PMFBY_NIC_TOKEN_URL__
+  # to extraSubstitutions below; the reads refuse before PMFBY is dialled without it.
   upstreamSecret: provider-upstream
   # Extra placeholders, as "<tier>/<key in that tier's Secret>", e.g.
-  #   __VISTAAR_TOKEN_URL__: provider/vistaarTokenUrl
+  #   __VISTAAR_TOKEN_URL__:   provider/vistaarTokenUrl
+  #   __PMFBY_NIC_TOKEN_URL__: provider/pmfbyNicTokenUrl
   extraSubstitutions: {}
