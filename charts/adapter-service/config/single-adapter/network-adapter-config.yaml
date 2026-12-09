@@ -362,25 +362,58 @@ modules:
                 tokenResponseField: responseDynamic.token.Token
                 tokenExpiryField: responseDynamic.token.validTo
                 headerName: Authorization
-              # Insurance reads are the farmer's: the OTP answered on confirm buys a session (the
-              # farmerID), spent by policy and claim, bound to the mobile it was bought for.
+              # PMFBY runs two logins. The provider block above is FGMS
+              # (/krphapi/FGMS/*). The insurance reads are on NIC, which wants a
+              # different login, the token in a header named token, and the OTP
+              # password as a second header; sent as FGMS, NIC answers 403. See
+              # docs/adr/0006-a-binding-may-carry-its-own-credential.md.
               "pmfby|openagrinet:SchemeApplication":
+                authScheme: tokenHeader
+                tokenUrl: "__PMFBY_NIC_TOKEN_URL__"
+                # otp is a NUMBER: quoted, PMFBY answers 200 with no token.
+                tokenRequestBody: '{"deviceType":"web","otp":123456}'
+                tokenUserField: mobile
+                tokenUserEnv: PMFBY_MOBILE
+                tokenSecretField: password
+                tokenSecretEnv: PMFBY_PASSWORD
+                tokenResponseField: data.token
+                tokenTtl: 1h
+                headerName: token
+                extraHeaderName: password
+                extraHeaderValueEnv: PMFBY_OTP_PASSWORD
                 sessionKeyAt: "context.transactionId,context.transaction_id"
                 sessionCaptureOn: confirm
                 sessionSendOn: "status,select"
-                sessionTokenField: data.farmerID
+                # The fact of verification, not a farmerID -- verifyMobile sends
+                # none. The farmerID is resolved by the follow-up below.
+                sessionTokenField: data.verified
                 sessionTtl: 15m
                 sessionTtlMargin: 60s
                 sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobile"
                 sessionHeader: X-PMFBY-Farmer-Session
                 sessionPrefix: ""
-              # PMFBY grievance (v0.2) is OTP-gated too: the farmerID bought on confirm is spent on the filing,
-              # bound to the mobile it was bought for (on a contract at confirm, on a channel at support).
+                # Production verifyMobile answers only {"verified": true} with no
+                # farmerID. This GET runs after a verified OTP, resolves the mobile
+                # to the 36-char farmerID via farmerMobileExists, and injects it
+                # under _farmer for confirm.yaml to read. authToken is a query
+                # parameter, a third auth style on this provider. See
+                # migration-plan/pmfby/plan.md item 7 and beckn-onix c7be8310.
+                followUpActions: confirm
+                followUpPath: /api/v1/services/services/farmerMobileExists
+                followUpField: _farmer
+                followUpMethod: GET
+                followUpQuery: "mobile=message.contract.commitments[0].commitmentAttributes.mobile,authToken=env:PMFBY_AUTH_TOKEN"
+                followUpWhen: "data.verified=true"
+                followUpTimeoutMs: "20000"
+              # Grievance spans both systems: the OTP that opens it is NIC's and
+              # is answered on the insurance binding's login (credentialFrom);
+              # the ticket is filed and read on FGMS, the provider profile above.
               "pmfby|openagrinet:Grievance":
+                credentialFrom: "init=pmfby|openagrinet:SchemeApplication,confirm=pmfby|openagrinet:SchemeApplication"
                 sessionKeyAt: "context.transactionId,context.transaction_id"
                 sessionCaptureOn: confirm
                 sessionSendOn: support
-                sessionTokenField: data.farmerID
+                sessionTokenField: data.verified
                 sessionTtl: 1h
                 sessionTtlMargin: 60s
                 sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobile,message.support.channels[].requestorMobileNo"

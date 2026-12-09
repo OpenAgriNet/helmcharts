@@ -801,6 +801,9 @@ services:
       PMFBY_MOBILE: ${PMFBY_MOBILE:-}
       PMFBY_PASSWORD: ${PMFBY_PASSWORD:-}
       PMFBY_OTP_PASSWORD: ${PMFBY_OTP_PASSWORD:-}
+      # A third style again: farmerMobileExists takes this one as a QUERY
+      # parameter, not a header, and is the only call that does.
+      PMFBY_AUTH_TOKEN: ${PMFBY_AUTH_TOKEN:-}
       # AIF's service key, sent in the apiKey header beside the farmer's
       # bearer. The bearer is not here: it is bought per farmer at call time
       # and held in Redis, never configured.
@@ -871,6 +874,9 @@ services:
       PMFBY_MOBILE: ${PMFBY_MOBILE:-}
       PMFBY_PASSWORD: ${PMFBY_PASSWORD:-}
       PMFBY_OTP_PASSWORD: ${PMFBY_OTP_PASSWORD:-}
+      # A third style again: farmerMobileExists takes this one as a QUERY
+      # parameter, not a header, and is the only call that does.
+      PMFBY_AUTH_TOKEN: ${PMFBY_AUTH_TOKEN:-}
       # AIF's service key, sent in the apiKey header beside the farmer's
       # bearer. The bearer is not here: it is bought per farmer at call time
       # and held in Redis, never configured.
