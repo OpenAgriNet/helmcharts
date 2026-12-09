@@ -84,6 +84,20 @@ __PROVIDER_CONFIG__ Grievance
                 sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobile"
                 sessionHeader: X-PMFBY-Farmer-Session
                 sessionPrefix: ""
+                # Production verifyMobile answers only {"verified": true} with no
+                # farmerID, so the reads cannot get it from confirm. This GET runs
+                # after a verified OTP, resolves the mobile to the 36-char farmerID
+                # via farmerMobileExists, and injects it under _farmer for
+                # confirm.yaml to read. authToken is a query parameter, a third
+                # auth style on this provider. See migration-plan/pmfby/plan.md
+                # item 7 and beckn-onix c7be8310.
+                followUpActions: confirm
+                followUpPath: /api/v1/services/services/farmerMobileExists
+                followUpField: _farmer
+                followUpMethod: GET
+                followUpQuery: "mobile=message.contract.commitments[0].commitmentAttributes.mobile,authToken=env:PMFBY_AUTH_TOKEN"
+                followUpWhen: "data.verified=true"
+                followUpTimeoutMs: "20000"
               # The grievance filing is the farmer's too. The OTP answered on
               # confirm buys a session; support spends it. Same NIC endpoints
               # and the same farmerID as the insurance binding above, held in
