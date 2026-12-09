@@ -196,7 +196,8 @@ network-adapter-keys:
   encrPrivateKey: $(q "$private")
   encrPublicKey: $(q "$public")
   vistaarTokenUrl: $(pending "Vistaar login URL")
-  pmfbyTokenUrl: $(pending "PMFBY login URL")
+  pmfbyTokenUrl: $(pending "PMFBY FGMS login URL: PMFBY base URL + /krphapi/FGMS/NICUsersLogin")
+  pmfbyNicTokenUrl: $(pending "PMFBY NIC login URL: PMFBY base URL + /api/v2/external/service/login")
   agmarknetTokenUrl: $(pending "Agmarknet login URL")
 
 # namespaces: provider-adapter (upstream credentials the provider config names by variable)
@@ -209,8 +210,12 @@ provider-upstream:
 
 # namespaces: network-adapter (single-adapter) or provider-adapter (multi-adapter)
 provider-pmfby:
-  PMFBY_ACCESS_UID: $(pending "issued by PMFBY")
-  PMFBY_ACCESS_PWD: $(pending "issued by PMFBY")
+  PMFBY_ACCESS_UID: $(pending "FGMS login (grievance), issued by PMFBY as PMFBY_APP_ACCESS_UID")
+  PMFBY_ACCESS_PWD: $(pending "FGMS login (grievance), issued by PMFBY as PMFBY_APP_ACCESS_PWD")
+  PMFBY_MOBILE: $(pending "NIC login (OTP, policy, claim): the service account mobile, not a farmer")
+  PMFBY_PASSWORD: $(pending "NIC login password, issued by PMFBY")
+  PMFBY_OTP_PASSWORD: $(pending "NIC password header, issued by PMFBY")
+  PMFBY_AUTH_TOKEN: $(pending "farmerMobileExists query token, issued by PMFBY")
 
 # namespaces: network-adapter (single-adapter) or provider-adapter (multi-adapter)
 provider-pmkisan:

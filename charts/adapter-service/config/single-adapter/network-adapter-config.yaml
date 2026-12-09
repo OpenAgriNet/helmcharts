@@ -351,10 +351,9 @@ modules:
               capabilityCodeAt: "message.contract.commitments[].commitmentAttributes.@type, message.support.channels[].@type"
               # The token is sent bare in Authorization and held until the
               # login reply's own validTo.
-              # bv-dev: the mock-pmfby manifest serves both FGMS (grievance) and NIC (insurance).
               pmfby:
                 authScheme: tokenHeader
-                tokenUrl: "http://mock-pmfby.mock-pmfby.svc.cluster.local:9104/krphapi/FGMS/NICUsersLogin"
+                tokenUrl: "__PMFBY_TOKEN_URL__"
                 tokenUserField: appAccessUID
                 tokenUserEnv: PMFBY_ACCESS_UID
                 tokenSecretField: appAccessPWD
