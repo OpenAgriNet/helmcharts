@@ -87,12 +87,12 @@ metadata:
     cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
   ingressClassName: kong
-  tls:
-    - hosts:
-        - oan.15.252.120.61.sslip.io
-      secretName: oan-tls
+    #  tls:
+    #- hosts:
+    #    - oan.15.252.120.61.sslip.io
+    #  secretName: oan-tls
   rules:
-    - host: oan.15.252.120.61.sslip.io
+    - host: ""
       http:
         paths:
           - path: /

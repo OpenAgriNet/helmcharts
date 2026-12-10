@@ -147,7 +147,7 @@ spec:
   # No tls block: Kong serves certificates by host name, so the oan-ui Ingress's
   # certificate for this same host covers /api too. A second one would conflict.
   rules:
-    - host: oan.15.252.120.61.sslip.io
+    - host: ""
       http:
         paths:
           # Shares the host with oan-ui; every API route is under /api.

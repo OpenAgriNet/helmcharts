@@ -278,7 +278,7 @@ langfuse-app-keys:
   nextauth-secret: $(q "$(openssl rand -base64 32)")
 
 # namespaces: langfuse
-langfuse-clickhouse:
+langfuse-clickhouse-auth:
   password: $(q "$(openssl rand -hex 16)")
 
 # namespaces: langfuse (key is the Valkey ACL user name)
