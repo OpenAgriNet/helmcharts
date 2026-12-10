@@ -594,7 +594,7 @@ do_list() {
 do_key_ids() {
   [[ -f "$file" ]] || die "no $file"
   [[ "$push" == false || "$dry_run" == true ]] || login
-  local job pod log roles="" role osid current
+  local job pod log roles="" changed="" role osid current
   job="$(kubectl -n registry get jobs -l app.kubernetes.io/name=registry-seed \
           -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null || true)"
   [[ -n "$job" ]] || die "no registry-seed Job in namespace registry; has Argo CD synced registry-seed?"
@@ -625,21 +625,24 @@ do_key_ids() {
     else
       R="$role-adapter-keys" V="$osid" yq -i '.[strenv(R)].keyId = strenv(V) | .[strenv(R)].keyId style="single"' "$file"
       chmod 600 "$file"
+      changed="$changed $role"
       info "set $role-adapter-keys/keyId = $osid"
     fi
   done < <(printf '%s\n' "$log" | awk '/keyId:/ {print $1, $3}')
   [[ -n "$roles" ]] || die "the Job reported no keyIds; its log ends:
 $(printf '%s\n' "$log" | tail -20)"
   [[ "$dry_run" == true ]] && { info "dry run; nothing written"; return; }
+  # Every deploy runs this; an unchanged keyId must not restart the adapters.
+  [[ -n "$changed" ]] || { info "keyIds unchanged; nothing pushed or restarted"; return; }
 
   if [[ "$push" == true ]]; then
-    only="$(for role in $roles; do printf '%s-adapter-keys,' "$role"; done)"
+    only="$(for role in $changed; do printf '%s-adapter-keys,' "$role"; done)"
     only="${only%,}"
     do_push
   fi
   # The adapter reads its keys at pod start only.
   if [[ "$restart" == true ]]; then
-    for role in $roles; do
+    for role in $changed; do
       local ns="$role-adapter"
       if kubectl -n "$ns" get "deployment/$role-adapter" >/dev/null 2>&1; then
         kubectl -n "$ns" rollout restart "deployment/$role-adapter" >/dev/null && info "restarted $role-adapter"
