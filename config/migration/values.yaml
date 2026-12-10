@@ -189,8 +189,9 @@ applications:
   bv-photon:
     enabled: false
     path: charts/photon
-    namespace: bv-migration-geo
+    namespace: photon
     values:
+      fullnameOverride: photon
       replicaCount: 0
       photon:
         jarSha256: a89707c0045e4807b2a1180e132e68e108d998709f48b6c94b98a6e281f571a5

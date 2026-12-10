@@ -13,7 +13,7 @@ Use this profile on a dedicated test cluster with empty volumes and test data. E
 | Temporal | DHI Temporal 1.8.0 | `bv-migration-temporal` | `bv-temporal-frontend:7233` |
 | Qdrant | Existing OAN chart with pinned DHI Qdrant | `bv-migration-vector` | `bv-qdrant:6333` |
 | Knowledge Provider | OAN chart for API, worker, and UI | `bv-migration-kp` | `knowledge-provider-api:8001` and `knowledge-provider-ui:80` |
-| Photon | Existing OAN chart with pinned DHI Python and Temurin | `bv-migration-geo` | `bv-photon:2322` |
+| Photon | Existing OAN chart with pinned DHI Python and Temurin | `photon` | `photon:2322` |
 
 The application addresses assume Kubernetes uses `cluster.local`. Adjust them together if the rehearsal cluster uses another domain. Redis in this table is for Bharat Vistaar workloads. Argo CD owns the cache created by its own chart.
 
