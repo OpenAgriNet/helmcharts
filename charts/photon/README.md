@@ -45,7 +45,7 @@ curl 'http://localhost:2322/api?q=Pune&limit=1'
 | `persistence.size` | `10Gi` | India extracts to a few GB. A continent or the planet needs far more; measure first |
 | `resources` | 250m / 1Gi request, 1 / 2Gi limit | Measure under real lookups |
 | `image.*` | `eclipse-temurin:21-jre` | The JRE the jar runs on; `appVersion` is this tag |
-| `index.image.*` | `alpine:3.20` | Image for the download and extract step. Set `index.image.digest` to pin it. |
+| `index.image.*` | `alpine:3.25` | Image for the download and extract step. Set `index.image.digest` to pin it. |
 | `index.downloader` | `wget` | Set to `python` with an image that provides Python 3.13, TLS, and bzip2 support. |
 
 The download needs egress to `github.com` (the jar) and
