@@ -373,6 +373,14 @@ api:
       name: knowledge-provider-provider-keys
       key: translation-api-key
       optional: true
+    METADATA_BASE_URL:
+      name: knowledge-provider-provider-keys
+      key: translation-vllm-base-url
+      optional: true
+    METADATA_API_KEY:
+      name: knowledge-provider-provider-keys
+      key: translation-api-key
+      optional: true
     # Read by the chandra-ocr library itself (CHANDRA_INFERENCE_MODE=vllm).
     VLLM_API_KEY:
       name: knowledge-provider-provider-keys
@@ -664,6 +672,14 @@ worker:
       key: gemma-api-key
       optional: true
     TRANSLATION_API_KEY:
+      name: knowledge-provider-provider-keys
+      key: translation-api-key
+      optional: true
+    METADATA_BASE_URL:
+      name: knowledge-provider-provider-keys
+      key: translation-vllm-base-url
+      optional: true
+    METADATA_API_KEY:
       name: knowledge-provider-provider-keys
       key: translation-api-key
       optional: true
