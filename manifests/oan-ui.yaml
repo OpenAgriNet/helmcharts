@@ -7,8 +7,6 @@
 #
 # Deploy:
 #   kubectl apply -f oan-ui.yaml
-#   kubectl -n oan-ui create secret docker-registry ghcr-pull-secret \
-#     --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token-with-read:packages>
 #   # Key ConfigMap from the API's existing pair (or from jwt_public_key.pem when making a new pair):
 #   kubectl -n bharat-oan-api get secret bharat-oan-api-keys -o jsonpath='{.data.jwt_public_key\.pem}' | base64 -d \
 #     | kubectl -n oan-ui create configmap oan-ui-jwt-public-key --from-file=jwt_public_key.pem=/dev/stdin \
@@ -36,8 +34,6 @@ spec:
       labels:
         app: oan-ui
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: oan-ui
           image: ghcr.io/openagrinet/oan-ui:bh-dev-rc2

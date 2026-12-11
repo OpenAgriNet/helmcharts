@@ -5,8 +5,6 @@
 #
 # Deploy, from this directory:
 #   kubectl apply -f bharat-oan-api.yaml
-#   kubectl -n bharat-oan-api create secret docker-registry ghcr-pull-secret \
-#     --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token-with-read:packages>
 #   kubectl -n bharat-oan-api create secret generic bharat-oan-api-env --from-env-file=bharat-oan-api.env
 #   # JWT pair: the API signs UI login tokens with the private key and verifies them with the public one
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private_key.pem
@@ -44,8 +42,6 @@ spec:
       labels:
         app: bharat-oan-api
     spec:
-      imagePullSecrets:
-        - name: ghcr-pull-secret
       containers:
         - name: bharat-oan-api
           image: ghcr.io/openagrinet/bharat-oan-api:bv-migration-rc4
