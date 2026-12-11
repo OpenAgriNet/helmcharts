@@ -90,6 +90,9 @@ keypair() {
   public="$(printf '%s\n' "$key" | openssl pkey -pubout -outform DER | tail -c 32 | base64)"
 }
 
+# PEM as a YAML block scalar: q() would fold its newlines into spaces.
+pem_block() { printf '|\n'; printf '%s\n' "$1" | sed 's/^/    /'; }
+
 # @ and ! percent-encoded: @ is the userinfo delimiter in a DSN.
 dsn() { printf 'postgresql://%s:%s@%s:5432/%s' "$1" "$(printf '%s' "$2" | sed 's/@/%40/g; s/!/%21/g')" "$3" "$4"; }
 
@@ -286,6 +289,21 @@ langfuse-redis:
 langfuse-minio-credentials:
   access-key: 'langfuse'
   secret-key: $(q "$(openssl rand -hex 16)")
+
+EOF
+  # One RSA pair, two entries: the UI gets only the public half, never the private key.
+  local jwt_private jwt_public
+  jwt_private="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
+  jwt_public="$(printf '%s\n' "$jwt_private" | openssl pkey -pubout)"
+  cat <<EOF
+# namespaces: bharat-oan-api (signs UI login tokens and checks them)
+bharat-oan-api-jwt-keys:
+  private_key.pem: $(pem_block "$jwt_private")
+  jwt_public_key.pem: $(pem_block "$jwt_public")
+
+# namespaces: oan-ui (the same public key; the UI checks login tokens with it)
+oan-ui-jwt-public-key:
+  jwt_public_key.pem: $(pem_block "$jwt_public")
 EOF
 }
 

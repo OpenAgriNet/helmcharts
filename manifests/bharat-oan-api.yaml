@@ -6,14 +6,8 @@
 # Deploy, from this directory:
 #   kubectl apply -f bharat-oan-api.yaml
 #   kubectl -n bharat-oan-api create secret generic bharat-oan-api-env --from-env-file=bharat-oan-api.env
-#   # JWT pair: the API signs UI login tokens with the private key and verifies them with the public one
-#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private_key.pem
-#   openssl pkey -in private_key.pem -pubout -out jwt_public_key.pem
-#   kubectl -n bharat-oan-api create secret generic bharat-oan-api-keys \
-#     --from-file=private_key.pem --from-file=jwt_public_key.pem
-#   # The UI checks tokens with the same public key (needs oan-ui.yaml applied first):
-#   kubectl -n oan-ui create configmap oan-ui-jwt-public-key --from-file=jwt_public_key.pem \
-#     --dry-run=client -o yaml | kubectl apply -f -
+#   # The JWT pair (Secret bharat-oan-api-jwt-keys) comes from OpenBao: secrets.sh generates
+#   # and pushes it, openbao-secrets and Reflector bring it here. Nothing to create by hand.
 #   kubectl -n bharat-oan-api rollout status deploy/bharat-oan-api
 #
 # Changed a value? Recreate the Secret and restart; env vars are read only at start:
@@ -98,7 +92,7 @@ spec:
       volumes:
         - name: jwt-keys
           secret:
-            secretName: bharat-oan-api-keys
+            secretName: bharat-oan-api-jwt-keys
         - name: models-local
           configMap:
             name: bharat-oan-api-models

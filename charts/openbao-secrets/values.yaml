@@ -78,3 +78,10 @@ secrets:
   # by its config rather than substituted into it.
   - name: provider-upstream
     namespaces: [provider-adapter, network-adapter]
+
+  # -- chat UI login tokens. One RSA pair from secrets.sh, split so the UI
+  #    namespace never holds the private key.
+  - name: bharat-oan-api-jwt-keys
+    namespaces: [bharat-oan-api]
+  - name: oan-ui-jwt-public-key
+    namespaces: [oan-ui]
