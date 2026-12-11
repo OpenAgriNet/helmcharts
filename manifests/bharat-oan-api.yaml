@@ -13,6 +13,9 @@
 #   openssl pkey -in private_key.pem -pubout -out jwt_public_key.pem
 #   kubectl -n bharat-oan-api create secret generic bharat-oan-api-keys \
 #     --from-file=private_key.pem --from-file=jwt_public_key.pem
+#   # The UI checks tokens with the same public key (needs oan-ui.yaml applied first):
+#   kubectl -n oan-ui create configmap oan-ui-jwt-public-key --from-file=jwt_public_key.pem \
+#     --dry-run=client -o yaml | kubectl apply -f -
 #   kubectl -n bharat-oan-api rollout status deploy/bharat-oan-api
 #
 # Changed a value? Recreate the Secret and restart; env vars are read only at start:

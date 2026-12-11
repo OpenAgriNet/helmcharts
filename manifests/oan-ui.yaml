@@ -1,12 +1,18 @@
 # OAN-UI: the chat web UI (nginx serving a static bundle on 8081).
 #
-# Before applying, replace every <...> below. The API URL is baked into the
-# image at build time, so use the image built for this environment.
+# One image serves every cluster. The UI checks login tokens with the API's public key,
+# mounted from ConfigMap oan-ui-jwt-public-key and picked up on the next page load
+# (no rebuild, no restart). Build the image with --build-arg VITE_API_BASE_URL= so it
+# calls the API on its own host.
 #
 # Deploy:
 #   kubectl apply -f oan-ui.yaml
 #   kubectl -n oan-ui create secret docker-registry ghcr-pull-secret \
 #     --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token-with-read:packages>
+#   # Key ConfigMap from the API's existing pair (or from jwt_public_key.pem when making a new pair):
+#   kubectl -n bharat-oan-api get secret bharat-oan-api-keys -o jsonpath='{.data.jwt_public_key\.pem}' | base64 -d \
+#     | kubectl -n oan-ui create configmap oan-ui-jwt-public-key --from-file=jwt_public_key.pem=/dev/stdin \
+#         --dry-run=client -o yaml | kubectl apply -f -
 #   kubectl -n oan-ui rollout status deploy/oan-ui
 apiVersion: v1
 kind: Namespace
@@ -34,7 +40,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: oan-ui
-          image: ghcr.io/openagrinet/oan-ui:bh-dev-rc1
+          image: ghcr.io/openagrinet/oan-ui:bh-dev-rc2
           ports:
             - name: http
               containerPort: 8081
@@ -54,6 +60,16 @@ spec:
               memory: 64Mi
             limits:
               memory: 256Mi
+          volumeMounts:
+            - name: jwt-public-key
+              mountPath: /usr/share/nginx/html/runtime
+              readOnly: true
+      volumes:
+        - name: jwt-public-key
+          configMap:
+            name: oan-ui-jwt-public-key
+            # The UI starts without it and uses its built-in key until it exists.
+            optional: true
 ---
 apiVersion: v1
 kind: Service
