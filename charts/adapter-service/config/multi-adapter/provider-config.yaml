@@ -44,6 +44,9 @@ plugins:
       enableMetrics: "true"
       enableTracing: "true"
       enableLogs: "true"
+      # Largest provider (span) and Beckn (audit) body kept per call, in bytes; 0 keeps all.
+      spanBodyBytes: "16384"
+      auditBodyBytes: "16384"
 
 modules:
   - name: oanProvider
