@@ -47,7 +47,7 @@ spec:
         app: mock-pmfby
     spec:
       imagePullSecrets:
-        - name: ghcr-pull-secret
+        - name: image-pull-secret
       containers:
         - name: mock
           image: ghcr.io/openagrinet/oan-mockpmfby:bv-dev-rc2

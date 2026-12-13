@@ -43,7 +43,7 @@ spec:
         app: mock-kcc
     spec:
       imagePullSecrets:
-        - name: ghcr-pull-secret
+        - name: image-pull-secret
       containers:
         - name: mock
           image: ghcr.io/openagrinet/oan-mockkcc:bv-dev-rc1

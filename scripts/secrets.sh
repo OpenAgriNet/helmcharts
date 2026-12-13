@@ -66,8 +66,9 @@ bao_pod="${OPENBAO_POD:-openbao-0}"
 operator_sa="openbao-operator"
 store="oan/$environment"
 pending_prefix="<<PENDING"
-# Held back by push while still a placeholder: a placeholder URL would fail silently.
-hold_while_pending="grafana-slack"
+# Held back by push while still a placeholder: a placeholder URL would fail silently,
+# and a placeholder .dockerconfigjson is invalid JSON that breaks the pull secret.
+hold_while_pending="grafana-slack image-pull-secret"
 
 global() { K="$1" yq '.global[strenv(K)] // ""' "config/$environment/global-values.yaml"; }
 
@@ -291,6 +292,22 @@ langfuse-minio-credentials:
   secret-key: $(q "$(openssl rand -hex 16)")
 
 EOF
+  # One image-pull secret for the private registry images, built from whichever pull
+  # credentials are set: DHI_PULL_USERNAME/DHI_PULL_TOKEN (dhi.io Docker Hardened Images:
+  # pgvector, keycloak, redis) and/or GHCR_PULL_USERNAME/GHCR_PULL_TOKEN (private ghcr.io,
+  # e.g. the mocks). Public ghcr images need nothing. Without any creds it is a placeholder
+  # (held back by push) to fill in before pushing.
+  reg_auth() { printf '"%s":{"auth":"%s"}' "$1" "$(printf '%s:%s' "$2" "$3" | base64 | tr -d '\n')"; }
+  local image_pull_auths=""
+  [[ -n "${DHI_PULL_USERNAME:-}"  && -n "${DHI_PULL_TOKEN:-}"  ]] && image_pull_auths="$image_pull_auths${image_pull_auths:+,}$(reg_auth dhi.io  "$DHI_PULL_USERNAME"  "$DHI_PULL_TOKEN")"
+  [[ -n "${GHCR_PULL_USERNAME:-}" && -n "${GHCR_PULL_TOKEN:-}" ]] && image_pull_auths="$image_pull_auths${image_pull_auths:+,}$(reg_auth ghcr.io "$GHCR_PULL_USERNAME" "$GHCR_PULL_TOKEN")"
+  local image_pull_dockerconfig
+  if [[ -n "$image_pull_auths" ]]; then
+    image_pull_dockerconfig="$(q "{\"auths\":{$image_pull_auths}}")"
+  else
+    image_pull_dockerconfig="$(pending 'dockerconfigjson: set DHI_PULL_* and/or GHCR_PULL_* and regenerate, or paste {"auths":{"dhi.io":{"auth":"<base64 user:token>"}}}')"
+  fi
+
   # One RSA pair, two entries: the UI gets only the public half, never the private key.
   local jwt_private jwt_public
   jwt_private="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
@@ -304,6 +321,10 @@ bharat-oan-api-jwt-keys:
 # namespaces: oan-ui (the same public key; the UI checks login tokens with it)
 oan-ui-jwt-public-key:
   jwt_public_key.pem: $(pem_block "$jwt_public")
+
+# namespaces: the namespaces that pull a private image (per env; dev: postgresql, keycloak, redis)
+image-pull-secret:
+  .dockerconfigjson: $image_pull_dockerconfig
 EOF
 }
 
