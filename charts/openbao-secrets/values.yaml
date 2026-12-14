@@ -46,6 +46,10 @@ secrets:
     namespaces: [postgresql, knowledge-provider]
   - name: postgresql-langfuse
     namespaces: [postgresql, langfuse]
+  - name: postgresql-metabase
+    namespaces: [postgresql, metabase]
+  - name: metabase-encryption
+    namespaces: [metabase]
 
   # -- identity
   - name: keycloak-admin
