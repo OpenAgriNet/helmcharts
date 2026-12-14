@@ -80,8 +80,8 @@ applications:
 ## Deploy
 
 ```bash
-./scripts/deploy.sh dev --dry-run   # the Applications it would apply
-./scripts/deploy.sh dev             # apply them, then OpenBao, secrets, keyId
+./scripts/deploy.sh -e dev --dry-run   # the Applications it would apply
+./scripts/deploy.sh -e dev             # apply them, then OpenBao, secrets, keyId
 ```
 
 `deploy.sh` renders this chart from the local `config/dev/` files and applies
@@ -90,7 +90,7 @@ one Application per service, each pointing at its chart in helmcharts at
 
 - **A chart change** deploys by merge: Argo CD watches `targetRevision`.
 - **A config change** (anything in `config/dev/`) deploys by re-running
-  `./scripts/deploy.sh dev`: the files are not in git, so Argo CD cannot see
+  `./scripts/deploy.sh -e dev`: the files are not in git, so Argo CD cannot see
   them. Applications for services that are now off are pruned.
 
 Preview the full Applications:
@@ -111,12 +111,12 @@ is the source of truth. External Secrets Operator turns them into Kubernetes
 Secrets (the `openbao-secrets` service).
 
 ```bash
-./scripts/secrets.sh dev setup      # once per cluster, after openbao is running
-./scripts/secrets.sh dev generate   # writes secrets/secrets-dev.yaml (gitignored, 0600)
-./scripts/secrets.sh dev push       # writes changed entries to OpenBao
-./scripts/secrets.sh dev key-ids    # after registry-seed: keyId, push, restart adapters
-./scripts/secrets.sh dev pull       # lost the file? rebuild it from OpenBao
-./scripts/secrets.sh dev list       # names and versions, never values
+./scripts/secrets.sh setup -e dev      # once per cluster, after openbao is running
+./scripts/secrets.sh generate -e dev   # writes secrets/secrets-dev.yaml (gitignored, 0600)
+./scripts/secrets.sh push -e dev       # writes changed entries to OpenBao
+./scripts/secrets.sh key-ids -e dev    # after registry-seed: keyId, push, restart adapters
+./scripts/secrets.sh pull -e dev       # lost the file? rebuild it from OpenBao
+./scripts/secrets.sh list -e dev       # names and versions, never values
 ```
 
 - `generate` refuses to overwrite the file: regenerating changes every password
@@ -131,18 +131,18 @@ Secrets (the `openbao-secrets` service).
 ## New cluster
 
 ```bash
-./scripts/deploy.sh <env>
+./scripts/deploy.sh -e <env>
 ```
 
 1. Checks the kubectl context (and asks), that Argo CD is installed, and that
    the cert-manager and CloudNativePG CRDs are applied (server side, once).
 2. Renders `config/<env>/` and applies the Applications: Argo CD deploys every
    service.
-3. `secrets.sh <env> setup`: unseal key, init and configure OpenBao. Skipped
+3. `secrets.sh setup -e <env>`: unseal key, init and configure OpenBao. Skipped
    once it is configured.
 4. Generates the secrets file for an empty store, or pulls it from a store that
    already has values, then `push`es whatever changed.
-5. Waits for registry-seed, then `secrets.sh <env> key-ids`: keyId into the
+5. Waits for registry-seed, then `secrets.sh key-ids -e <env>`: keyId into the
    file and OpenBao, adapters restarted.
 
 Safe to re-run. `--skip-seed` stops after step 4; `--dry-run` lists the
@@ -173,7 +173,7 @@ Their secrets (`knowledge-provider-*`, `langfuse-*`) are generated with the rest
 An environment whose secrets file already exists adds them with:
 
 ```bash
-./scripts/secrets.sh dev generate --missing && ./scripts/secrets.sh dev push
+./scripts/secrets.sh generate -e dev --missing && ./scripts/secrets.sh push -e dev
 ```
 
 The knowledge-provider API keys (Mistral, embeddings, translation, HF and so

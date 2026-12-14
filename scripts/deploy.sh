@@ -2,9 +2,9 @@
 #
 # Bring an environment up through Argo CD, and do the steps Argo CD cannot.
 #
-#   ./scripts/deploy.sh dev                 # everything below, in order
-#   ./scripts/deploy.sh dev --skip-seed     # stop after pushing secrets
-#   ./scripts/deploy.sh dev --dry-run       # show the Applications, touch nothing
+#   ./scripts/deploy.sh -e dev              # everything below, in order
+#   ./scripts/deploy.sh -e dev --skip-seed  # stop after pushing secrets
+#   ./scripts/deploy.sh -e dev --dry-run    # show the Applications, touch nothing
 #
 #   1. checks    the kubectl context (confirmed), Argo CD, cert-manager and CNPG CRDs
 #   2. apply     render config/ with config/<env>/argocd.yaml and apply one Argo CD
@@ -35,16 +35,17 @@ while [[ $# -gt 0 ]]; do
     --skip-secrets) skip_secrets=true; shift ;;
     --skip-seed) skip_seed=true; shift ;;
     --timeout) timeout="${2:?--timeout needs seconds}"; shift 2 ;;
+    -e|--env) environment="${2:?-e needs an environment}"; shift 2 ;;
     -h|--help) usage ;;
     -*) die "unknown option: $1" ;;
-    *) [[ -z "$environment" ]] || die "one environment only"; environment="$1"; shift ;;
+    *) die "unexpected argument '$1'; pass the environment with -e ENV (e.g. -e dev)" ;;
   esac
 done
 [[ -n "$environment" ]] || usage 1
 settings="config/$environment/argocd.yaml"
 [[ -f "$settings" ]] || die "no $settings (copy config/example to config/$environment)"
 for cmd in kubectl yq helm; do command -v "$cmd" >/dev/null || die "$cmd is not on PATH"; done
-secrets() { ./scripts/secrets.sh "$environment" "$@"; }
+secrets() { ./scripts/secrets.sh "$@" -e "$environment"; }
 # Not `// true`: yq's // treats false as missing, so every service read as on.
 app_on() { [[ "$(A="$1" yq '.applications[strenv(A)] == false' "$settings")" != true ]]; }
 revision="$(yq '.argocd.targetRevision // "main"' "$settings")"

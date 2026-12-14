@@ -2,14 +2,16 @@
 #
 # The OAN secrets and the OpenBao they live in, for one environment.
 #
-#   ./scripts/secrets.sh dev setup      once per cluster: unseal key, init, KV, auth, policies
-#   ./scripts/secrets.sh dev generate   write secrets/secrets-dev.yaml (gitignored)
-#   ./scripts/secrets.sh dev push       write it to OpenBao, changed entries only
-#   ./scripts/secrets.sh dev pull       rebuild the file from OpenBao when it is lost
-#   ./scripts/secrets.sh dev list       what OpenBao holds (names, versions; never values)
-#   ./scripts/secrets.sh dev key-ids    after registry-seed: fill keyId, push, restart adapters
-#   ./scripts/secrets.sh dev token      print a 15-minute write token, for other tools:
-#                                       BAO_TOKEN="$(./scripts/secrets.sh dev token)" ...
+#   ./scripts/secrets.sh setup    -e dev   once per cluster: unseal key, init, KV, auth, policies
+#   ./scripts/secrets.sh generate -e dev   write secrets/secrets-dev.yaml (gitignored)
+#   ./scripts/secrets.sh push     -e dev   write it to OpenBao, changed entries only
+#   ./scripts/secrets.sh pull     -e dev   rebuild the file from OpenBao when it is lost
+#   ./scripts/secrets.sh list     -e dev   what OpenBao holds (names, versions; never values)
+#   ./scripts/secrets.sh key-ids  -e dev   after registry-seed: fill keyId, push, restart adapters
+#   ./scripts/secrets.sh token    -e dev   print a 15-minute write token, for other tools:
+#                                          BAO_TOKEN="$(./scripts/secrets.sh token -e dev)" ...
+#
+# The environment is required, passed as  -e ENV  (or --env ENV), e.g. -e dev.
 #
 # Options:
 #   generate  --force (re-key everything)  --missing (add only absent keys)  --dry-run
@@ -29,18 +31,14 @@ cd "$(dirname "$0")/.."
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "-> $*" >&2; }
-usage() { sed -n '3,26p' "$0" | cut -c3-; exit "${1:-0}"; }
+usage() { sed -n '3,27p' "$0" | cut -c3-; exit "${1:-0}"; }
 
-[[ $# -ge 2 ]] || usage 1
-environment="$1" action="$2"; shift 2
-[[ -f "config/$environment/global-values.yaml" ]] || die "no such environment: $environment"
-
+environment="" action=""
 force=false missing=false dry_run=false stdout=false push=true restart=true
-only="" timeout=600
-init_out="$HOME/openbao-$environment-init.json"
-unseal_key_file="$HOME/openbao-$environment-unseal.key"
+only="" timeout=600 init_out="" unseal_key_file=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -e|--env) environment="${2:?-e needs an environment}"; shift 2 ;;
     --force) force=true; shift ;;
     --missing) missing=true; shift ;;
     --dry-run) dry_run=true; shift ;;
@@ -52,9 +50,17 @@ while [[ $# -gt 0 ]]; do
     --init-out) init_out="${2:?}"; shift 2 ;;
     --unseal-key-file) unseal_key_file="${2:?}"; shift 2 ;;
     -h|--help) usage ;;
-    *) die "unknown option: $1" ;;
+    -*) die "unknown option: $1" ;;
+    *) [[ -z "$action" ]] || die "one action only (got '$action' and '$1')"; action="$1"; shift ;;
   esac
 done
+
+[[ -n "$environment" ]] || die "no environment: pass it with -e ENV (e.g. -e dev)"
+[[ -n "$action" ]] || usage 1
+[[ -f "config/$environment/global-values.yaml" ]] || die "no such environment: $environment"
+# Defaults depend on the environment, so fill them only after -e is parsed.
+: "${init_out:=$HOME/openbao-$environment-init.json}"
+: "${unseal_key_file:=$HOME/openbao-$environment-unseal.key}"
 
 for cmd in kubectl yq openssl; do
   command -v "$cmd" >/dev/null || die "$cmd is not on PATH"

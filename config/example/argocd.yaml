@@ -1,5 +1,5 @@
 # Argo CD settings and which services run. Copy this folder to config/<env>
-# (gitignored), fill it in, then: ./scripts/deploy.sh <env>
+# (gitignored), fill it in, then: ./scripts/deploy.sh -e <env>
 environment: example
 
 # On/off per service. Not listed means on; turning one off deletes it (prune).

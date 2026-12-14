@@ -73,7 +73,7 @@ Prepare PostgreSQL databases and owners for Registry and Keycloak before install
 ```bash
 # 2. Secrets, before anything that reads them. One Secret per value, pulled from
 #    OpenBao and mirrored where a second namespace needs it (see Secrets below):
-#      ./scripts/secrets.sh dev generate && ./scripts/secrets.sh dev push
+#      ./scripts/secrets.sh generate -e dev && ./scripts/secrets.sh push -e dev
 # 3. Keycloak — charts/keycloak (codecentric keycloakx) deploys through config/<env>.
 #    The registry runs with authentication off, so it needs no realm here.
 # 4. Registry
@@ -206,7 +206,7 @@ helm install openbao charts/openbao -n openbao -f charts/openbao/examples/openba
 #    Kubernetes auth, a read-only policy for oan/<env>/*, the role ESO uses,
 #    and the role the backup CronJob uses. scripts/deploy.sh runs it as part
 #    of a deploy.
-./scripts/secrets.sh dev setup --init-out ~/openbao-dev-init.json
+./scripts/secrets.sh setup -e dev --init-out ~/openbao-dev-init.json
 
 # 4. The operator, the mirror, and the store they read
 helm install external-secrets charts/external-secrets -n external-secrets --create-namespace
@@ -268,8 +268,8 @@ in place, and diff before against after.
 
 ```bash
 ./scripts/secrets-snapshot.sh > before.txt              # hashes only, no values
-BAO_TOKEN="$(./scripts/secrets.sh dev token)" ./scripts/asm-to-openbao.sh --env dev --dry-run
-BAO_TOKEN="$(./scripts/secrets.sh dev token)" ./scripts/asm-to-openbao.sh --env dev
+BAO_TOKEN="$(./scripts/secrets.sh token -e dev)" ./scripts/asm-to-openbao.sh --env dev --dry-run
+BAO_TOKEN="$(./scripts/secrets.sh token -e dev)" ./scripts/asm-to-openbao.sh --env dev
 helm install openbao-store charts/openbao-cluster-secret-store \
   --set server=https://openbao.openbao.svc.cluster.local:8200 \
   --set caProvider.type=Secret --set caProvider.name=openbao-server-tls \
