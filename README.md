@@ -29,6 +29,7 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 | [`grafana`](charts/grafana) | application | Grafana — dashboards and Explore over the OTel data in ClickHouse. The official `grafana` chart 13.2.6 (Grafana 13.2.2, from `grafana-community`) committed whole and unmodified. |
 | [`opentelemetry-collector`](charts/opentelemetry-collector) | application | The OTel Collector — receives OTLP from the services and collects pod logs and kubelet metrics, writing all of it to ClickHouse. The official `opentelemetry-collector` chart 0.173.1 (collector 0.160.0) committed whole and unmodified. |
 | [`grafana-provisioning`](charts/grafana-provisioning) | application | OAN's Grafana content — the OAN Alerts, discovery overview, Network API, Providers and Infra dashboards, the functional alert rules and Slack routing — as ConfigMaps the `grafana` chart's sidecars load. The same files as the quick-start. |
+| [`metabase`](charts/metabase) | application | Metabase — BI dashboards and questions over the OAN databases. The pmint93 `metabase` chart 2.27.8 committed whole and unmodified; runs the DHI `dhi.io/metabase` image. Its application database is `metabase` in the unified PostgreSQL. Per-environment configuration lives in `config/<env>/`. |
 
 ## How they fit together
 
