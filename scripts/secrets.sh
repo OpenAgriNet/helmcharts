@@ -209,7 +209,7 @@ EOF
 # namespaces: network-adapter, federation (one keypair for the whole network)
 network-adapter-keys:
   subscriberId: $(q "$domain")
-  keyId: $(pending "registry osid, filled in by: secrets.sh $environment key-ids")
+  keyId: $(pending "registry osid, filled in by: secrets.sh key-ids -e $environment")
   roles: 'consumer,network,provider'
   signingPrivateKey: $(q "$sign_private")
   signingPublicKey: $(q "$sign_public")
@@ -392,7 +392,7 @@ require_bao() {
   initialized="$(bao_status initialized)"
   [[ "$initialized" == true || "$initialized" == false ]] \
     || die "could not reach OpenBao in $bao_ns/$bao_pod (context $(kubectl config current-context 2>/dev/null))"
-  [[ "$initialized" == true ]] || die "OpenBao is not initialised; run: secrets.sh $environment setup"
+  [[ "$initialized" == true ]] || die "OpenBao is not initialised; run: secrets.sh setup -e $environment"
   [[ "$(bao_status sealed)" == false ]] || die "OpenBao is sealed; check Secret/openbao-unseal-key"
   info "OpenBao $bao_ns/$bao_pod, context $(kubectl config current-context)"
 }
@@ -518,7 +518,7 @@ EOF
   bao write "auth/kubernetes/role/oan-$environment-operator" \
     bound_service_account_names="$operator_sa" bound_service_account_namespaces="$bao_ns" \
     token_policies="oan-$environment-write" token_ttl=15m token_max_ttl=15m >/dev/null
-  info "done. Next: ./scripts/secrets.sh $environment generate && ./scripts/secrets.sh $environment push"
+  info "done. Next: ./scripts/secrets.sh generate -e $environment && ./scripts/secrets.sh push -e $environment"
 }
 
 do_generate() {
@@ -532,9 +532,9 @@ do_generate() {
   elif [[ -f "$file" && "$force" == false ]]; then
     die "$file already exists. Not overwriting it: regenerating replaces every password
   and keypair while the cluster keeps the old ones.
-    lost the file?     ./scripts/secrets.sh $environment pull
-    new secret added?  ./scripts/secrets.sh $environment generate --missing
-    re-key everything: ./scripts/secrets.sh $environment generate --force"
+    lost the file?     ./scripts/secrets.sh pull -e $environment
+    new secret added?  ./scripts/secrets.sh generate -e $environment --missing
+    re-key everything: ./scripts/secrets.sh generate -e $environment --force"
   fi
   if [[ "$dry_run" == true ]]; then
     printf '%s\n' "$body"; info "dry run; $file not written"; return
@@ -546,13 +546,13 @@ do_generate() {
   if [[ -n "$outstanding" ]]; then
     echo "Outstanding, assigned by another system (edit the file before pushing):" >&2
     printf '  %s\n' $outstanding >&2
-    echo "  keyId is filled in after seeding by: ./scripts/secrets.sh $environment key-ids" >&2
+    echo "  keyId is filled in after seeding by: ./scripts/secrets.sh key-ids -e $environment" >&2
   fi
-  info "next: ./scripts/secrets.sh $environment push"
+  info "next: ./scripts/secrets.sh push -e $environment"
 }
 
 do_push() {
-  [[ -f "$file" ]] || die "no $file. Create it: secrets.sh $environment generate, or recover it: secrets.sh $environment pull"
+  [[ -f "$file" ]] || die "no $file. Create it: secrets.sh generate -e $environment, or recover it: secrets.sh pull -e $environment"
   require_bao
   local names name current wanted verb written=0 placeholders
   names="$(yq 'keys | .[]' "$file")"
