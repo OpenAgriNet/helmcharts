@@ -1,176 +1,265 @@
-# redis
+# Redis
 
-One Redis pod holding the
-[decision-support-system](https://github.com/OpenAgriNet/decision-support-system)'s
-form-session state: which form is waiting for an OTP, and the per-session lock
-that keeps two turns from running over each other (DSS ADR-0022,
-`docs/ADR/0022-session-state-for-form-flows.md`). It runs the same command as
-the `redis` service in DSS's `docker-compose.yml`, plus a memory ceiling.
+![Version: 2.5.0](https://img.shields.io/badge/Version-2.5.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.10.3](https://img.shields.io/badge/AppVersion-8.10.3-informational?style=flat-square)
 
-Image: `redis:8.10-alpine` (`appVersion`). Redis 8 can be used under AGPLv3, an
-open-source licence; 7.4 is RSALv2/SSPLv1 only.
+## Changelog
 
-## What it is not
+see [RELEASENOTES.md](RELEASENOTES.md)
 
-- **Not persistent.** `--save ""` and `--appendonly no` turn off RDB and AOF,
-  there is no volume, and the root filesystem is read-only. A crash, an
-  upgrade or a reschedule brings it back **empty**: every open form flow is
-  lost and the farmer is asked to start again. ADR-0022 accepts that; form
-  values must never land on disk.
-- **Not HA.** One replica, fixed - not a value. A second pod would be a second,
-  separate Redis behind the same Service, and the DSS's lock only holds when
-  every turn reaches the same server. No Sentinel, no cluster, no operator.
-  Failover is Kubernetes restarting the pod: the Deployment brings it back
-  when it dies, and the probes restart it when it stops answering. Replication
-  and automatic failover come later, if a need for them shows up.
-- **Not exposed.** `ClusterIP` only; there is no Ingress. A NetworkPolicy
-  (on by default) lets only the DSS's pods connect - see
-  [Who may connect](#who-may-connect).
-- **Not TLS.** ADR-0022 asks for TLS; this first pass goes without it, and the
-  password and form values cross the cluster network in clear text, as every
-  other in-cluster service here does today except OpenBao. The NetworkPolicy
-  is what limits who can try.
-- **Not Langfuse's Redis.** That one is tuned for Langfuse and saves to disk.
+A Helm chart for Redis on Kubernetes
 
-## What it renders
-
-| Resource | Notes |
-|---|---|
-| Deployment | 1 replica, `Recreate`; `redis-cli ping` probes; resources mandatory |
-| Service | `ClusterIP`, port `redis` 6379 |
-| ServiceAccount | `automountServiceAccountToken: false` |
-| NetworkPolicy | ingress on 6379 from the DSS's pods only; `networkPolicy.enabled` |
-
-No Secret and no ConfigMap: Redis is configured by flags, and the password
-comes from a Secret you create.
-
-## The Secret it needs
-
-The chart renders no Secret ([CONVENTIONS.md](../../CONVENTIONS.md#secrets))
-and has no passwordless mode: with `auth.existingSecret` empty the render
-fails. Create the Secret first, in the release's namespace. The examples use
-`dss`, the DSS's namespace, which is where OAN runs this chart.
-
-One Secret holds both what Redis reads (`password`) and what the DSS reads
-(`url`), so the two are created, and changed, together:
+## TL;DR
 
 ```bash
-kubectl -n dss create secret generic redis \
-  --from-literal=password=<password> \
-  --from-literal=url='redis://:<password>@redis.dss.svc.cluster.local:6379/0'
+helm repo add groundhog2k https://groundhog2k.github.io/helm-charts/
+helm install my-release groundhog2k/redis
 ```
 
-Keep the password to letters, digits, `-` and `_`. It goes into the URL as it
-is, and anything else would need URL-encoding. In OAN, `manage-secrets.py`
-(infra-automation) generates this Secret as `dss-redis` and OpenBao holds it.
+### Basic setup without high availability
 
-| Value | Default | Meaning |
-|---|---|---|
-| `auth.existingSecret` | `""` (required) | Name of the Secret |
-| `auth.passwordKey` | `password` | Key inside it |
+`haMode.enabled: false`
 
-## Install
+This will create one standalone Redis instance which can be reached based on the `service:` configuration (ClusterIP & Port 6379 by default)
+
+```draw
++-------------------+
+| Redis standalone  |
++-------------------+
+```
+
+### Advanced setup with high availability support
+
+`haMode.enabled: true`
+
+This will create 3 pods by default, with 1 Redis master (M1) and 2 Redis replications (R1/R2). Every pod has 2 containers, one for the Redis server and one for the Redis sentinel (S1/S2/S3).
+The default quorom to decide for a new master is set to 2. Have a look at all configurable parameters in values section `haMode:`
+
+A Sentinal instance can be reached based on the `service:` configuration (ClusterIP & Sentinel port 26379 by default).
+
+```draw
+       +----+
+       | M1 |
+       | S1 |
+       +----+
+          |
++----+    |    +----+
+| R2 |----+----| R3 |
+| S2 |         | S3 |
++----+         +----+
+```
+
+#### Failover on shutdown
+
+With `haMode.failoverOnShutdown: true` (default) the Redis server container gets a preStop hook. When the master pod is stopped (f.e. during a rolling update or node drain), the hook asks a sentinel of another pod for a failover and waits until another pod is master (max. `haMode.failoverOnShutdownTimeout` seconds) before the server is shut down. Clients therefore don't have to wait until the master is detected as down (`haMode.downAfterMilliseconds`). Replicas shut down without delay. The hook output is logged to the Valkey server container (`preStop[<pod>]: ...`).
+
+Note: the first upgrade from a chart version without this feature triggers a rollout, but the existing pods do not yet have the preStop hook; that rollout can therefore still incur the normal Sentinel detection delay when the master stops. The hook applies only to pods created from the updated pod template. Changing `haMode.failoverOnShutdown` on an existing release likewise does not affect the rollout that applies the change. When disabling it, the hook script is removed from the scripts ConfigMap before the old pods are stopped. A custom `lifecycle` replaces the built-in hook.
+
+## Introduction
+
+This chart uses the original [Redis image from Docker Hub](https://hub.docker.com/_/redis/) to deploy a stateful Redis instance in a Kubernetes cluster.
+
+It fully supports deployment of the multi-architecture docker image.
+
+## Prerequisites
+
+- Kubernetes 1.12+
+- Helm 3.x
+- PV provisioner support in the underlying infrastructure
+
+## Installing the Chart
+
+To install the chart with the release name `my-release`:
 
 ```bash
-helm install redis charts/redis -n dss \
-  -f charts/redis/examples/redis.dev.yaml
+helm install my-release groundhog2k/redis
 ```
 
-Then check it answers (`NOTES.txt` prints the same). `redis-cli` in the pod
-authenticates from `REDISCLI_AUTH`:
+## Uninstalling the Chart
+
+To uninstall/delete the `my-release` deployment:
 
 ```bash
-kubectl -n dss exec deploy/redis -- redis-cli ping
+helm uninstall my-release
 ```
 
-## How the DSS connects
+## Common parameters
 
-The DSS reads one setting, `DSS_REDIS_URL`. Unset, it runs without a store and
-a form that needs an OTP cannot finish. Point the DSS chart's
-`redis.urlSecret` at the `url` key (DSS chart 0.3.0 or later):
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| fullnameOverride | string | `""` | Fully override the deployment name |
+| nameOverride | string | `""` | Partially override the deployment name |
 
-```yaml
-# decision-support-system values
-redis:
-  urlSecret:
-    name: redis
-    key: url
-```
+## Deployment parameters
 
-Write the host as the FQDN, `redis.<namespace>.svc.cluster.local`, as
-[CONVENTIONS.md](../../CONVENTIONS.md) asks. It resolves from any namespace;
-the NetworkPolicy, not DNS, decides who gets in.
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
+| image.registry | string | `"docker.io"` | Image registry |
+| image.repository | string | `"redis"` | Image name |
+| image.tag | string | `""` | Image tag |
+| imagePullSecrets | list | `[]` | Image pull secrets |
+| extraInitContainers | list | `[]` | Extra init containers |
+| extaContainers | list | `[]` | Extra containers for usage as sidecars |
+| livenessProbe | object | `see values.yaml` | Liveness probe configuration |
+| startupProbe | object | `see values.yaml` | Startup probe configuration |
+| readinessProbe | object | `see values.yaml` | Readiness probe configuration |
+| customLivenessProbe | object | `{}` | Custom liveness probe (overwrites default liveness probe configuration) |
+| customStartupProbe | object | `{}` | Custom startup probe (overwrites default startup probe configuration) |
+| customReadinessProbe | object | `{}` | Custom readiness probe (overwrites default readiness probe configuration) |
+| initResources | object | `{}` | Resource limits and requests for the default init container |
+| resources | object | `{}` | Resource limits and requests |
+| sentinelResources | object | `{}` | Resource limits and requests (for Redis Sentinel - only when haMode is enabled) |
+| priorityClassName | string | `""` | Deployment priority class name |
+| terminationGracePeriodSeconds | int | `nil` | Pod termination grace period in seconds (Kubernetes default 30 when not set) |
+| lifecycle | object | `{}` | Lifecycle hooks for the Redis server container (f.e. preStop) |
+| sentinelLifecycle | object | `{}` | Lifecycle hooks for the Valkey Sentinel container (only when haMode is enabled) |
+| nodeSelector | object | `{}` | Deployment node selector |
+| customLabels | object | `{}` | Additional labels for Deployment or StatefulSet |
+| customAnnotations | object | `{}` | Additional annotations for Deployment or StatefulSet |
+| podAnnotations | object | `{}` | Additional pod annotations |
+| podLabels | object | `{}` | Additional pod labels |
+| podSecurityContext | object | `see values.yaml` | Pod security context |
+| securityContext | object | `see values.yaml` | Container security context |
+| env | list | `[]` | Additional container environmment variables (Redis server, Sentinel and Init container) |
+| args | list | `[]` | Additional container command arguments (Redis server) |
+| sentinelArgs | list | `[]` | Arguments for the container entrypoint process (Sentinel) |
+| serviceAccount.annotations | object | `{}` | Additional service account annotations |
+| serviceAccount.create | bool | `false` | Enable service account creation |
+| serviceAccount.name | string | `""` | Name of the service account |
+| affinity | object | `{}` | Affinity for pod assignment |
+| tolerations | list | `[]` | Tolerations for pod assignment |
+| topologySpreadConstraints | object | `{}` | Topology spread constraints for pods |
+| podManagementPolicy | string | `"OrderedReady"` | Pod management policy |
+| updateStrategyType | string | `"RollingUpdate"` | Pod update strategy |
+| revisionHistoryLimit | int | `nil` | Maximum number of revisions maintained in revision history |
+| podDisruptionBudget | object | `{}` | Pod disruption budget |
+| podDisruptionBudget.minAvailable | int | `nil` | Minimum number of pods that must be available after eviction |
+| podDisruptionBudget.maxUnavailable | int | `nil` | Maximum number of pods that can be unavailable after eviction |
 
-Use the URL with redis-py (what the DSS uses). `redis-cli -u` reads the empty
-username in `redis://:<pw>@` as the username `""` and fails with `WRONGPASS`.
-For redis-cli, use `-a`, `REDISCLI_AUTH` or `redis://default:<pw>@...`.
+## Metrics support parameters
 
-## Rotating the password
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| metrics.enabled | bool | `false` | Enable metrics support |
+| metrics.exporter.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
+| metrics.exporter.image.registry | string | `"docker.io"` | Image registry |
+| metrics.exporter.image.repository | string | `"oliver006/redis_exporter"` | Image name |
+| metrics.exporter.image.tag | string | `"v1.84.0"` | Image tag |
+| metrics.exporter.resources | object | `{}` | Resource limits and requests |
+| metrics.exporter.livenessProbe | object | `see values.yaml` | Liveness probe configuration |
+| metrics.exporter.startupProbe | object | `see values.yaml` | Startup probe configuration |
+| metrics.exporter.readinessProbe | object | `see values.yaml` | Readiness probe configuration |
+| metrics.exporter.customLivenessProbe | object | `{}` | Custom liveness probe (overwrites default liveness probe configuration) |
+| metrics.exporter.customStartupProbe | object | `{}` | Custom startup probe (overwrites default startup probe configuration) |
+| metrics.exporter.customReadinessProbe | object | `{}` | Custom readiness probe (overwrites default readiness probe configuration) |
+| metrics.exporter.env | list | `[]` | Additional container environmment variables (Exporter only) |
+| metrics.exporter.args | list | `[]` | Additional container command arguments (Exporter only) |
+| metrics.exporter.extraExporterEnvSecrets | list | `[]` | A list of existing secrets that will be mounted into the exporter container as environment variables |
+| metrics.exporter.extraExporterSecrets | list | `[]` | A list of additional existing secrets that will be mounted into the exporter container |
+| metrics.exporter.extraExporterSecrets[].name | string | `nil` | Name of the existing K8s secret |
+| metrics.exporter.extraExporterSecrets[].defaultMode | int | `0440` | Mount default access mode |
+| metrics.exporter.extraExporterSecrets[].mountPath | string | `nil` | Mount path where the secret should be mounted into the container (f.e. /mysecretfolder) |
+| metrics.exporter.extraExporterConfigs[].name | string | `nil` | Name of the existing K8s configMap |
+| metrics.exporter.extraExporterConfigs[].defaultMode | int | `0440` | Mount default access mode |
+| metrics.exporter.extraExporterConfigs[].mountPath | string | `nil` | Mount path where the configMap should be mounted into the container (f.e. /myconfigfolder) |
+| metrics.service.type | string | `"ClusterIP"` | Service type (not available when haMode is enabled) |
+| metrics.service.servicePort | int | `9121` | Redis metrics exporter service port |
+| metrics.service.containerPort | int | `9121` | Redis metrics exporter container port |
+| metrics.service.nodePort | int | `nil` | The node port (only relevant for type LoadBalancer or NodePort - not available when haMode is enabled) |
+| metrics.service.clusterIP | string | `nil` | The cluster ip address (only relevant for type LoadBalancer or NodePort) |
+| metrics.service.loadBalancerIP | string | `nil` | The load balancer ip address (only relevant for type LoadBalancer - not available when haMode is enabled) |
+| metrics.service.loadBalancerSourceRanges | list | `[]` | The list of IP CIDR ranges that are allowed to access the load balancer (only relevent for type LoadBalancer) |
+| metrics.service.annotations | object | `{}` | Additional service annotations |
+| metrics.service.lables | object | `{}` | Additional service labels |
+| metrics.serviceMonitor.additionalLabels | object | `{}` | Additional labels for the service monitor object |
+| metrics.serviceMonitor.annotations | object | `{}` | Annotations for the service monitor object |
+| metrics.serviceMonitor.interval | Duration | `nil` | Scrape interval for prometheus |
+| metrics.serviceMonitor.scrapeTimeout | Duration | `nil` | Scrape timeout value |
+| metrics.serviceMonitor.extraEndpointParameters | object | `nil` | Extra parameters rendered to the [service monitor endpoint](https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api.md#endpoint) |
+| metrics.serviceMonitor.extraParameters | object | `nil` | Extra parameters rendered to the [service monitor object](https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api.md#servicemonitorspec) |
 
-Both pods read the Secret once, when they start. Updating the Secret alone
-changes nothing until a pod restarts, and if only one of them restarts, the
-DSS and Redis disagree and every form that needs an OTP is refused. So:
+## Service parameters
 
-1. Change `password` and `url` together.
-2. Wait until the Secret in the release's namespace has the new values. In
-   OAN, force-sync the ExternalSecret rather than waiting for its refresh.
-3. Restart both, together:
-   `kubectl -n dss rollout restart deploy/redis deploy/decision-support-system`.
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| service.type | string | `"ClusterIP"` | Service type (not available when haMode is enabled) |
+| service.serverPort | int | `6379` | Redis server service port |
+| service.sentinelPort | int | `26379` | Redis sentinel service port |
+| service.nodePort | int | `nil` | The node port (only relevant for type LoadBalancer or NodePort - not available when haMode is enabled) |
+| service.clusterIP | string | `nil` | The cluster ip address (only relevant for type LoadBalancer or NodePort) |
+| service.loadBalancerIP | string | `nil` | The load balancer ip address (only relevant for type LoadBalancer - not available when haMode is enabled) |
+| service.loadBalancerSourceRanges | list | `[]` | The list of IP CIDR ranges that are allowed to access the load balancer (only relevent for type LoadBalancer) |
+| service.annotations | object | `{}` | Additional service annotations |
+| service.lables | object | `{}` | Additional service labels |
 
-Open form flows are lost, as on any Redis restart.
+## Storage parameters
 
-## Who may connect
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| storage.accessModes[0] | string | `"ReadWriteOnce"` | Storage access mode |
+| storage.persistentVolumeClaimName | string | `nil` | PVC name when existing storage volume should be used |
+| storage.volumeName | string | `"redis-data"` | Internal volume name and prefix of a created PVC |
+| storage.requestedSize | string | `nil` | Size for new PVC, when no existing PVC is used |
+| storage.className | string | `nil` | Storage class name |
+| storage.keepPvc | bool | `false` | Keep a created Persistent volume claim when uninstalling the helm chart (only for `useDeploymentWhenNonHA`) |
+| storage.persistentVolumeClaimRetentionPolicy.whenDeleted | string | `nil` | Persistent volume claim retention policy when StatefulSet is deleted - Valid values: `Retain` or `Delete` (only applies when `useDeployment: false`) |
+| storage.persistentVolumeClaimRetentionPolicy.whenScaled | string | `nil` | Persistent volume claim retention policy when StatefulSet is scaled down - Valid values: `Retain` or `Delete` (only applies when `useDeployment: false`) |
+| storage.annotations | object | `{}` | Additional storage annotations |
+| storage.labels | object | `{}` | Additional storage labels |
+| extraStorage | list | `[]` | A list of additional existing PVC that will be mounted into the container |
+| extraStorage[].name | string | `nil` | Internal name of the volume |
+| extraStorage[].pvcName | string | `nil` | Name of the existing PVC |
+| extraStorage[].mountPath | string | `nil` | Mount path where the PVC should be mounted into the container |
 
-`networkPolicy.from` lists the NetworkPolicy peers allowed on port 6379. The
-default is pods labelled `app.kubernetes.io/name: decision-support-system` in
-the release's namespace, which is what the DSS chart sets. Everything else,
-including a debug pod you start next to it, is dropped. Test from inside the
-Redis pod instead (`kubectl exec deploy/redis -- redis-cli ping`), or start the
-debug pod with that label.
+## Network policies
 
-The render fails if the policy is on and `from` is empty: an ingress rule with
-no peers lets every pod in. It needs a CNI that enforces NetworkPolicy; on EKS
-that means turning on network policy in the VPC CNI. Without one, the object
-is accepted and does nothing.
+Allows to define optional network policies for [ingress and egress](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+The policyTypes will be automatically set
 
-## Memory
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| networkPolicy.annotations | object | `{}` | Additional network policy annotations |
+| networkPolicy.labels | object | `{}` | Additional network policy labels |
+| networkPolicy.ingress | object | `{}` | Ingress network policies |
+| networkPolicy.egress | object | `{}` | Egress network policies |
 
-| Value | Default | Why |
-|---|---|---|
-| `maxmemory` | `100mb` | Without a ceiling Redis grows until the container limit kills it - and a killed Redis restarts empty. Keep it well under `resources.limits.memory` (256Mi). |
-| `maxmemoryPolicy` | `allkeys-lru` | Every DSS key carries a TTL, so this evicts the same keys `volatile-lru` would, but it also covers a key written without one by mistake, which `volatile-*` would never evict and `noeviction` would turn into failed writes. |
+## Redis parameters
 
-DSS entries live 180 seconds and are small, so the default is generous.
-
-## Security
-
-Runs as the image's `redis` user - uid 999, gid 1000 in the alpine image -
-with `runAsNonRoot`, a read-only root filesystem, all capabilities dropped,
-`allowPrivilegeEscalation: false` and the `RuntimeDefault` seccomp profile.
-The container's `command` replaces the image's entrypoint script, so nothing
-starts as root to drop privileges later.
-
-The password is never on a command line. The server gets it as config on
-stdin (`redis-server -` and a here-document), and `redis-cli` reads it from
-`REDISCLI_AUTH`, which the chart sets from the same Secret. So it is not in
-the pod spec, `/proc/<pid>/cmdline` or `ps` on the node; only in the
-container's environment.
-
-## Validation
-
-```bash
-./scripts/lint-charts.sh
-helm template redis charts/redis -f charts/redis/ci/lint-values.yaml
-```
-
-Render-time guardrails:
-
-- `auth.existingSecret` or `auth.passwordKey` empty (this chart)
-- `networkPolicy.enabled` with an empty `networkPolicy.from` (this chart)
-- `resources` empty (`common`)
-- a probe with no handler or with two (`common`)
-
-## Versioning
-
-Every change needs a `version` bump in `Chart.yaml` and an entry in
-[`CHANGELOG.md`](./CHANGELOG.md) — see [`CONVENTIONS.md`](../../CONVENTIONS.md).
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| extraInitEnvSecrets | list | `[]` | A list of existing secrets that will be mounted into the default init container as environment variables |
+| extraRedisEnvSecrets | list | `[]` | A list of existing secrets that will be mounted into the redis container as environment variables |
+| redisConfig | string | `nil` | Additional redis.conf |
+| extraSecretRedisConfigs | string | `nil` | An existing secret with files that will be added to the `redis.conf` |
+| extraRedisSecrets | list | `[]` | A list of additional existing secrets that will be mounted into the redis container |
+| extraRedisSecrets[].name | string | `nil` | Name of the existing K8s secret |
+| extraRedisSecrets[].defaultMode | int | `0440` | Mount default access mode |
+| extraRedisSecrets[].mountPath | string | `nil` | Mount path where the secret should be mounted into the container (f.e. /mysecretfolder) |
+| extraRedisConfigs[].name | string | `nil` | Name of the existing K8s configMap |
+| extraRedisConfigs[].defaultMode | int | `0440` | Mount default access mode |
+| extraRedisConfigs[].mountPath | string | `nil` | Mount path where the configMap should be mounted into the container (f.e. /myconfigfolder) |
+| extraSentinelEnvSecrets | list | `[]` | A list of existing secrets that will be mounted into the sentinel container as environment variables |
+| sentinelConfig | string | `nil` | Additional sentinel.conf (only when haMode is enabled) |
+| extraSecretSentinelConfigs | string | `nil` | An existing secret with files that will be added to the `sentinel.conf` |
+| extraSentinelSecrets | list | `[]` | A list of additional existing secrets that will be mounted into the sentinel container |
+| extraSentinelSecrets[].name | string | `nil` | Name of the existing K8s secret |
+| extraSentinelSecrets[].defaultMode | int | `0440` | Mount default access mode |
+| extraSentinelSecrets[].mountPath | string | `nil` | Mount path where the secret should be mounted into the container (f.e. /mysecretfolder) |
+| extraSentinelConfigs[].name | string | `nil` | Name of the existing K8s configMap |
+| extraSentinelConfigs[].defaultMode | int | `0440` | Mount default access mode |
+| extraSentinelConfigs[].mountPath | string | `nil` | Mount path where the configMap should be mounted into the container (f.e. /myconfigfolder) |
+| useDeploymentWhenNonHA | bool | `true` | Use Deployment instead of StatefulSet for Non-HA deployments |
+| haMode.enabled | bool | `false` | Enable Redis high availibility mode with master-slave replication and sentinel |
+| haMode.useDnsNames | bool | `false` | Use DNS names instead of Pod IPs to build the cluster |
+| haMode.masterGroupName | string | `"redisha"` | Mandatory redis HA-master group name |
+| haMode.replicas | int | `3` | Number of replicas (minimum should be 3) |
+| haMode.quorum | int | `2` | Quorum of sentinels that need to agree that a master node is not available |
+| haMode.downAfterMilliseconds | int | `30000` | Number of milliseconds after the master should be declared as unavailable |
+| haMode.failoverTimeout | int | `180000` | Timeout for a failover in milliseoncds |
+| haMode.parallelSyncs | int | `1` | Number of parallel reconfigurations |
+| haMode.masterAliveTestTimeout | int | `2` | Timeout in seconds to detect if Redis master is alive |
+| haMode.failoverWait | int | `35` | Assumed wait time in seconds until failover should be finished and before failover will be forced (should be greater than value of downAfterMilliseconds) |
+| haMode.dnsFailureWait | int | `15` | Wait time in seconds before restart will be forced after a DNS failure during initialization |
+| haMode.keepOldLogs | bool | `false` | Keep old init logs in /data/init.log after a successful initialization (use only for debugging) |
+| haMode.failoverOnShutdown | bool | `true` | Trigger a sentinel failover in a preStop hook when the master pod shuts down (ignored when a custom `lifecycle` is configured) |
+| haMode.failoverOnShutdownTimeout | int | `20` | Maximum time in seconds the preStop hook waits for the failover to finish (`terminationGracePeriodSeconds` defaults to this value + 30) |

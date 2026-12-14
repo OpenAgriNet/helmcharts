@@ -12,7 +12,7 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 | [`postgresql-migration`](charts/postgresql-migration) | application | Flyway migrations as a Job. Creates the per-service databases and applies versioned SQL. |
 | [`qdrant`](charts/qdrant) | application | Single-node Qdrant — shared vector-index infrastructure. Currently used by `knowledge-provider` as its DEV vector store. |
 | [`minio`](charts/minio) | application | Single-node MinIO — shared blob-storage infrastructure. Currently used by `knowledge-provider`. |
-| [`redis`](charts/redis) | application | Single-pod Redis, in memory only, password required — form-session state for `decision-support-system`. Restarts empty by design; no HA, no persistence. |
+| [`redis`](charts/redis) | application | Redis 8 — the one shared Redis. The groundhog2k chart 2.5.0 committed whole and unmodified (dev runs it on the DHI `dhi.io/redis` image). Clients read the password from Secret `redis/password`. |
 | [`keycloak`](charts/keycloak) | application | Keycloak 26 — Knowledge Provider and dashboard sign-in. The codecentric `keycloakx` chart 7.4.0 committed whole and unmodified; runs the DHI `dhi.io/keycloak` image. Per-environment configuration lives in `config/<env>/`. |
 | [`registry`](charts/registry) | application | The OAN participant registry, on Sunbird RC core. Needs PostgreSQL and Keycloak. |
 | [`discovery`](charts/discovery) | application | The OAN Beckn discover-and-publish service. Needs PostgreSQL with pgvector. |

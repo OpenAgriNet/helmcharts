@@ -76,7 +76,6 @@ Retire an old chart path after its replacement passes the rehearsal, all consume
 | Current chart | Retirement condition |
 |---|---|
 | `charts/knowledge-provider-temporal` | Move workflow consumers to DHI Temporal. The consolidated Knowledge Provider chart uses the separate DHI Temporal release in both rehearsal profiles. The existing release continues to resolve the legacy chart on its current Argo source branch. |
-| `charts/redis` | Move Redis consumers and verify whether any cache contents or queued work need to be migrated. |
 | Legacy `charts/postgresql-cnpg` | Removed from this rehearsal branch. Existing Applications retain their original source revision. Move each consumer after a restore rehearsal and keep the old clusters available for rollback. |
 | `charts/knowledge-provider-api`, `-worker`, and `-ui` | Retire the old standalone releases after cutover. The consolidated chart owns these workload templates on the rehearsal branch. |
 | `charts/postgresql-migration` | Retain the existing Registry and Keycloak schema migrations. The new provisioning script creates databases, roles, and grants. |
