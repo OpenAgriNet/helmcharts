@@ -174,7 +174,16 @@ An environment whose secrets file already exists adds them with:
 
 ```bash
 ./scripts/secrets.sh generate -e dev --missing && ./scripts/secrets.sh push -e dev
+./scripts/deploy.sh -e dev
 ```
+
+A secret pushed this way arrives after the service that reads it, so re-run
+`deploy.sh` after the push: its converge step waits for the ExternalSecrets and
+Reflector mirrors, then re-reconciles CNPG roles and databases that failed for
+want of their password Secret, and restarts pods stuck in back-off. CNPG does
+not retry those on its own: it re-reads only Secrets labelled `cnpg.io/reload`,
+and Reflector does not copy labels. (`deploy.sh` is safe to re-run; every step
+checks before it acts.)
 
 The knowledge-provider API keys (Mistral, embeddings, translation, HF and so
 on) are optional and not generated: add a `knowledge-provider-provider-keys`
