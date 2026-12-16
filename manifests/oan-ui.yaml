@@ -33,7 +33,7 @@ spec:
     spec:
       containers:
         - name: oan-ui
-          image: ghcr.io/openagrinet/oan-ui:bh-dev-rc2
+          image: ghcr.io/openagrinet/oan-ui:bh-dev-rc3
           ports:
             - name: http
               containerPort: 8081
