@@ -13,8 +13,9 @@
 #   4. secrets   no file: generate it (empty store) or pull it (store has values);
 #                then push whatever changed
 #   4b. converge wait for every ExternalSecret and Reflector mirror, re-reconcile
-#                CNPG roles/databases and restart pods that read a Secret before it
-#                existed (they do not all retry on their own)
+#                CNPG roles/databases and restart this environment's pods stuck on
+#                a mirrored Secret they reference; anything still failing is
+#                listed at the end and the run exits 1
 #   5. seed      wait for registry-seed, then secrets.sh key-ids (keyId, push, restart)
 #
 # config/<env>/ is local (gitignored), so it reaches the cluster only through
@@ -52,13 +53,18 @@ secrets() { ./scripts/secrets.sh "$@" -e "$environment"; }
 # Not `// true`: yq's // treats false as missing, so every service read as on.
 app_on() { [[ "$(A="$1" yq '.applications[strenv(A)] == false' "$settings")" != true ]]; }
 
+# What converge could not put right; printed at the end, and the run exits 1.
+unresolved=()
+note_unresolved() { echo "WARNING: $*"; unresolved+=("$*"); }
+
 # Bring everything that reads an External Secrets Secret back in step once the
 # Secrets exist. Argo CD applies a service as soon as its Application exists, but
 # its Secret arrives later (secrets.sh push -> ESO sync -> Reflector mirror), and
 # some of what read it first never retries: CNPG reads a role password once, and
 # pods sit in growing back-off. Waits for every ExternalSecret and Reflector
-# mirror, re-reconciles CNPG roles/databases, and restarts stuck pods. Acts only
-# on what is failing: on a converged cluster it changes nothing.
+# mirror, re-reconciles CNPG roles/databases, and restarts stuck pods of this
+# environment's Applications that reference a mirrored Secret. Acts only on what
+# is failing: on a converged cluster it changes nothing.
 # An annotation change is a spec-less update CNPG reconciles on and Argo CD does
 # not track, so it causes no drift.
 nudge() { kubectl -n "$1" annotate "$2" "$3" "oan.in/reconcile-nudge=$(date +%s)" --overwrite >/dev/null; }
@@ -69,11 +75,11 @@ converge() {
 
   info "waiting for ExternalSecrets to be Ready (up to ${budget}s)"
   kubectl wait externalsecret --all -A --for=condition=Ready --timeout="${budget}s" >/dev/null 2>&1 \
-    || echo "WARNING: not every ExternalSecret is Ready; continuing. See: kubectl get externalsecret -A"
+    || note_unresolved "not every ExternalSecret is Ready: kubectl get externalsecret -A"
 
   # "secret ns1,ns2" per ExternalSecret that Reflector mirrors; each namespace is
   # anchored (^name$), and anything that is not a plain name is skipped.
-  local mirrors existing consumers="" missing=""
+  local mirrors existing consumers="" missing="" affected=""
   # shellcheck disable=SC2016 # $ns is a yq variable
   mirrors="$(kubectl get externalsecret -A -o json | yq -p json '.items[]
     | (.spec.target.template.metadata.annotations["reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"] // "") as $ns
@@ -90,6 +96,7 @@ converge() {
       [[ "$ns" =~ ^[a-z0-9-]+$ ]] || continue
       [[ "$existing" == *" $ns "* ]] || continue
       [[ " $consumers " == *" $ns "* ]] || consumers="$consumers $ns"
+      affected="$affected $ns/$secret"
       until kubectl -n "$ns" get secret "$secret" >/dev/null 2>&1; do
         (( SECONDS < deadline )) || { missing="$missing $ns/$secret"; continue 2; }
         sleep 2
@@ -97,8 +104,7 @@ converge() {
     done
   done <<<"$mirrors"
   if [[ -n "$missing" ]]; then
-    echo "WARNING: not mirrored after ${budget}s:$missing"
-    echo "         Check Reflector: kubectl -n reflector logs deploy/reflector"
+    note_unresolved "not mirrored after ${budget}s:$missing (kubectl -n reflector logs deploy/reflector)"
   else
     echo "every mirror is in place"
   fi
@@ -120,40 +126,67 @@ converge() {
       deadline=$((SECONDS + budget))
       while [[ -n "$(failed_roles)" ]] && (( SECONDS < deadline )); do sleep 3; done
       [[ -z "$(failed_roles)" ]] \
-        || echo "WARNING: roles still failing: kubectl get cluster -A -o yaml | yq '.items[].status.managedRolesStatus.cannotReconcile'"
+        || note_unresolved "CNPG roles still failing on $(failed_roles | xargs): kubectl get cluster -A -o yaml | yq '.items[].status.managedRolesStatus'"
     fi
+    [[ -z "$clusters" ]] && echo "every role reconciled"
     if kubectl get crd databases.postgresql.cnpg.io >/dev/null 2>&1; then
-      for d in $(kubectl get database -A -o json | yq -p json '.items[] | select(.status.applied != true) | .metadata.namespace + "/" + .metadata.name'); do
+      unapplied() { kubectl get database -A -o json | yq -p json '.items[] | select(.status.applied != true) | .metadata.namespace + "/" + .metadata.name'; }
+      local dbs
+      dbs="$(unapplied)"
+      for d in $dbs; do
         echo "database $d not applied: re-reconciling"
         nudge "${d%/*}" database "${d#*/}"
       done
+      if [[ -n "$dbs" ]]; then
+        deadline=$((SECONDS + budget))
+        while [[ -n "$(unapplied)" ]] && (( SECONDS < deadline )); do sleep 3; done
+        [[ -z "$(unapplied)" ]] \
+          || note_unresolved "CNPG databases not applied: $(unapplied | xargs) (kubectl get database -A)"
+      fi
     fi
-    [[ -z "$clusters" ]] && echo "every role reconciled"
   fi
 
-  # Delete controller-owned pods stuck on a Secret so the controller recreates
-  # them without the back-off. Job pods are left alone (a Job counts a deletion
-  # as a failure).
-  info "restarting pods stuck on a Secret"
-  local stuck_total=0 stuck
+  # Delete pods stuck on a mirrored Secret so their controller recreates them
+  # without the back-off. Only pods that reference that Secret (env, envFrom,
+  # volume, imagePullSecrets) and belong to one of this environment's releases;
+  # any other stuck pod that references it is reported, not touched. Job pods
+  # are left alone (a Job counts a deletion as a failure).
+  info "restarting pods stuck on a mirrored Secret"
+  local stuck_total=0 stuck secrets releases
   for ns in $consumers; do
-    # shellcheck disable=SC2016 # $pod, $cs, $why are yq variables
-    stuck="$(kubectl get pods -n "$ns" -o json | yq -p json '.items[]
+    secrets="$(tr ' ' '\n' <<<"$affected" | sed -n "s|^$ns/||p" | xargs)"
+    releases="$(sed -n "s|^$ns/||p" <<<"$app_releases" | xargs)"
+    # shellcheck disable=SC2016 # $p, $refs, $why, ... are yq variables
+    stuck="$(kubectl get pods -n "$ns" -o json | SECRETS="$secrets" RELEASES="$releases" yq -p json '
+      (strenv(SECRETS) | split(" ")) as $secrets
+      | (strenv(RELEASES) | split(" ")) as $releases
+      | .items[]
       | select(.metadata.ownerReferences != null and .metadata.ownerReferences[0].kind != "Job")
-      | .metadata.name as $pod
-      | [(.status.initContainerStatuses // [])[], (.status.containerStatuses // [])[]] as $cs
-      | [$cs[] | .state.waiting.reason // ""
+      | . as $p
+      | (($p.spec.initContainers // []) + ($p.spec.containers // [])) as $c
+      | ([($p.spec.volumes // [])[] | .secret.secretName // ""]
+         + [($p.spec.volumes // [])[] | (.projected.sources // [])[] | .secret.name // ""]
+         + [$c[] | (.env // [])[] | .valueFrom.secretKeyRef.name // ""]
+         + [$c[] | (.envFrom // [])[] | .secretRef.name // ""]
+         + [($p.spec.imagePullSecrets // [])[] | .name // ""]) as $refs
+      | select([$refs[] | . as $r | select($secrets | any_c(. == $r))] | length > 0)
+      | [(($p.status.initContainerStatuses // []) + ($p.status.containerStatuses // []))[] | .state.waiting.reason // ""
           | select(. == "CreateContainerConfigError" or . == "ErrImagePull" or . == "ImagePullBackOff" or . == "CrashLoopBackOff")] as $why
       | select(($why | length) > 0)
-      | $pod + " " + $why[0]')"
-    while read -r pod why; do
+      | ($p.metadata.labels["app.kubernetes.io/instance"] // "") as $rel
+      | $p.metadata.name + " " + $why[0] + " " + ([$releases[] | select(. == $rel and . != "")] | length > 0 | tostring)')"
+    while read -r pod why ours; do
       [[ -n "${pod:-}" ]] || continue
-      echo "$ns/$pod ($why): deleting so its controller recreates it"
-      kubectl -n "$ns" delete pod "$pod" --wait=false >/dev/null
-      stuck_total=$((stuck_total + 1))
+      if [[ "$ours" == true ]]; then
+        echo "$ns/$pod ($why): deleting so its controller recreates it"
+        kubectl -n "$ns" delete pod "$pod" --wait=false >/dev/null
+        stuck_total=$((stuck_total + 1))
+      else
+        note_unresolved "$ns/$pod ($why) reads a mirrored Secret but is not from this environment's Applications; left for an operator"
+      fi
     done <<<"$stuck"
   done
-  (( stuck_total > 0 )) || echo "no pod is stuck"
+  (( stuck_total > 0 )) || echo "no pod of ours is stuck"
 }
 revision="$(yq '.argocd.targetRevision // "main"' "$settings")"
 
@@ -161,6 +194,8 @@ revision="$(yq '.argocd.targetRevision // "main"' "$settings")"
 rendered="$(mktemp)"
 trap 'rm -f "$rendered"' EXIT
 helm template oan config -f "$settings" > "$rendered" || die "config/$environment does not render (see above)"
+# "namespace/release" per Application: the pods converge may restart.
+app_releases="$(yq 'select(.kind == "Application") | .spec.destination.namespace + "/" + (.spec.source.helm.releaseName // .metadata.name)' "$rendered" | grep -v '^---' || true)"
 
 if [[ "$dry_run" == true ]]; then
   yq 'select(.kind == "Application") | .metadata.annotations["argocd.argoproj.io/sync-wave"] + "  " + .metadata.name' "$rendered" \
@@ -174,6 +209,10 @@ context="$(kubectl config current-context 2>/dev/null)" || die "no current kubec
 echo "environment  $environment"
 echo "context      $context"
 echo "revision     $revision"
+# Before anything is applied or pruned: a run that will fail must change nothing.
+if [[ "$skip_secrets" == false ]]; then
+  app_on openbao || die "openbao is off in $settings; secrets cannot be stored (--skip-secrets to skip)"
+fi
 if [[ "$assume_yes" == false ]]; then
   read -rp "Deploy $environment to this context? [y/N] " reply
   [[ "$reply" =~ ^[Yy]$ ]] || die "aborted"
@@ -204,7 +243,6 @@ kubectl apply -n argocd -f "$rendered" --prune \
 
 # ---------------------------------------------------------------- 3. openbao
 if [[ "$skip_secrets" == false ]]; then
-  app_on openbao || die "openbao is off in $settings; secrets cannot be stored (--skip-secrets to skip)"
   info "waiting for Argo CD to create the openbao Application"
   for _ in $(seq 1 60); do
     kubectl -n argocd get application openbao >/dev/null 2>&1 && break
@@ -235,7 +273,7 @@ if [[ "$skip_secrets" == false ]]; then
   # new read its Secret before it existed. CNPG and back-off pods do not all
   # recover on their own; this waits for the Secrets and puts them right.
   info "converging on the secrets"
-  converge 300
+  converge "$(( timeout < 300 ? timeout : 300 ))"
 fi
 
 # ------------------------------------------------------------------- 5. seed
@@ -263,3 +301,10 @@ If this run created them, move these into the password manager and delete them h
   ~/openbao-$environment-unseal.key   the unseal key
   ~/openbao-$environment-init.json    the root token and recovery keys
 EOF
+
+if (( ${#unresolved[@]} > 0 )); then
+  echo
+  echo "NOT CONVERGED: these are still unavailable or need an operator:"
+  printf '  - %s\n' "${unresolved[@]}"
+  exit 1
+fi
