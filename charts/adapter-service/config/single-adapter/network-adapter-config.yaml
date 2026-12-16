@@ -635,8 +635,8 @@ modules:
             location: "https://raw.githubusercontent.com/OpenAgriNet/protocol-specifications-v2/refs/tags/core-v2.1.0-lts/api/v2.0.0/beckn.yaml"
             cacheTTL: "3600"
             extendedSchema_enabled: "true"
-            # SchemeApplication and Grievance v0.2 are not on openagrinet.github.io yet: read those packs from network-specs bv-migration.
-            extendedSchema_contextRewrite: "https://openagrinet.github.io/network-specs/schema/SchemeApplication/v0.2/|https://raw.githubusercontent.com/OpenAgriNet/network-specs/refs/heads/bv-migration/schema/SchemeApplication/v0.2/,https://openagrinet.github.io/network-specs/schema/Grievance/v0.2/|https://raw.githubusercontent.com/OpenAgriNet/network-specs/refs/heads/bv-migration/schema/Grievance/v0.2/,https://openagrinet.github.io/network-specs/schema/AgricultureResource/v0.2/|https://raw.githubusercontent.com/OpenAgriNet/network-specs/refs/heads/bv-migration/schema/AgricultureResource/v0.2/,https://openagrinet.github.io/network-specs/schema/AgricultureAdvisory/v0.2/|https://raw.githubusercontent.com/OpenAgriNet/network-specs/refs/heads/bv-migration/schema/AgricultureAdvisory/v0.2/"
+            # All v0.2 schema packs are now published on openagrinet.github.io; no rewrite to the
+            # deleted network-specs bv-migration branch (which 404s). Resolve schema URLs as published.
             extendedSchema_cacheTTL: "86400"
             extendedSchema_maxCacheSize: "100"
             extendedSchema_downloadTimeout: "30"
