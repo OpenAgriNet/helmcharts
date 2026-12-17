@@ -87,7 +87,7 @@ naming the branch that serves them:
 newman run ../api-collection/OpenAgriNet.api-collection.json \
   -e ../api-collection/environments/OpenAgriNet.api.local-environment.json \
   --folder "AIF - loan and grievance status" \
-  --env-var aif-schema-base=https://raw.githubusercontent.com/OpenAgriNet/network-specs/refs/heads/bv-migration/schema
+  --env-var aif-schema-base=https://openagrinet.github.io/network-specs/schema
 ```
 
 Run that folder top to bottom: its four journey requests share one

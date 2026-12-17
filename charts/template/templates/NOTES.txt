@@ -3,13 +3,17 @@ Thank you for installing {{ .Chart.Name }} (release: {{ .Release.Name }}).
 Rendered from the template reference chart.
 
 Resources in namespace "{{ .Release.Namespace }}":
+{{- if .Values.cronJob.enabled }}
+  - CronJob/{{ include "template.fullname" . }}
+{{- else }}
   - Deployment/{{ include "template.fullname" . }} ({{ .Values.replicaCount }} replica(s))
   - Service/{{ include "template.fullname" . }} ({{ .Values.service.type }} on port {{ .Values.service.port }})
+{{- end }}
   - ConfigMap/{{ include "template.envConfigMapName" . }}
 {{- if .Values.serviceAccount.enabled }}
   - ServiceAccount/{{ include "template.serviceAccountName" . }}
 {{- end }}
-{{- if .Values.ingress.enabled }}
+{{- if and .Values.ingress.enabled (not .Values.cronJob.enabled) }}
   - Ingress/{{ include "template.fullname" . }}
 {{- end }}
 
@@ -21,8 +25,10 @@ WARNING: image.repository is empty. Set image.registry/repository/tag before a
 real deployment, e.g. --set image.repository=openagrinet/my-service
 {{- end }}
 
+{{- if not .Values.cronJob.enabled }}
 Check the rollout:
   kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "template.fullname" . }}
 
 Reach the service in-cluster:
   {{ include "template.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+{{- end }}

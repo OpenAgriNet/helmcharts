@@ -22,6 +22,8 @@ spec:
         {{- include "clickstack.selectorLabels" . | nindent 8 }}
         app: {{ include "clickstack.fullname" . }}
       annotations:
+        # Rolls the pods when the API key is set after the first sign-up.
+        checksum/api-key: {{ .Values.hyperdx.apiKey | toString | sha256sum }}
       {{- if .Values.hyperdx.annotations }}
         {{- with .Values.hyperdx.annotations }}
         {{- toYaml . | nindent 8 }} 
@@ -98,6 +100,8 @@ spec:
                 secretKeyRef:
                   name: {{ include "clickstack.fullname" . }}-app-secrets
                   key: api-key
+                  # HyperDX creates the key at first sign-up, so it must start without one.
+                  optional: true
             {{- with .Values.clickhouse.config.users.existingSecret }}
             # Before DEFAULT_CONNECTIONS: Kubernetes expands $(CLICKHOUSE_APP_PASSWORD)
             # there only from variables defined earlier in this list.

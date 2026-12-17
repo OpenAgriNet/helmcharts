@@ -32,6 +32,14 @@ plugins:
       enableMetrics: "true"
       enableTracing: "true"
       enableLogs: "true"
+      # Largest body kept per call, in bytes. spanBodyBytes (provider bodies): 0 keeps none.
+      # auditBodyBytes (Beckn bodies): 0 keeps all.
+      spanBodyBytes: "16384"
+      auditBodyBytes: "16384"
+      # Records sent per batch. Keep batch x body under 3 MB (collector takes 4 MB):
+      # traceBatchSize x 2 x spanBodyBytes, auditBatchSize x auditBodyBytes.
+      traceBatchSize: "64"
+      auditBatchSize: "128"
 
   # The crawler's own registry: it verifies a crawled catalog's signature
   # against the publisher's key there. The image refuses to start a crawler
@@ -121,7 +129,8 @@ modules:
             type: url
             location: "https://raw.githubusercontent.com/OpenAgriNet/protocol-specifications-v2/refs/tags/core-v2.1.0-lts/api/v2.0.0/beckn.yaml"
             cacheTTL: "3600"
-            extendedSchema_enabled: "true"
+            # Off for now: the SATHI select carries SATHI's own fields, which the AgricultureResource pack does not declare.
+            extendedSchema_enabled: "false"
             extendedSchema_cacheTTL: "86400"
             extendedSchema_maxCacheSize: "100"
             extendedSchema_downloadTimeout: "30"
@@ -253,7 +262,8 @@ modules:
             type: url
             location: "https://raw.githubusercontent.com/OpenAgriNet/protocol-specifications-v2/refs/tags/core-v2.1.0-lts/api/v2.0.0/beckn.yaml"
             cacheTTL: "3600"
-            extendedSchema_enabled: "true"
+            # Off for now: the SATHI select carries SATHI's own fields, which the AgricultureResource pack does not declare.
+            extendedSchema_enabled: "false"
             extendedSchema_cacheTTL: "86400"
             extendedSchema_maxCacheSize: "100"
             extendedSchema_downloadTimeout: "30"
@@ -270,6 +280,12 @@ modules:
             cacheTTL: 1m
             negativeTTL: 1m
             maxCacheEntries: 200
+        # Where a farmer's session lives between the OTP call and the calls that spend it (KCC, PMFBY, AIF, KHC).
+        cache:
+          id: cache
+          config:
+            addr: redis.redis.svc.cluster.local:6379
+            use_tls: "false"
         middleware:
           - id: reqpreprocessor
             config:
@@ -300,6 +316,8 @@ modules:
                 tokenResponseField: token
                 queryName: token
                 tokenTtl: 10m
+                # A day with no prices comes back as HTTP 400; pass it to the mapping as "no data".
+                answerStatuses: "400"
 
           - id: KnowledgeAdvisory
             config:
@@ -334,7 +352,7 @@ modules:
           # and PMKISAN_OTP_TOKEN.
           - id: Grievance
             config:
-              bindingKeys: "pmfby|openagrinet:Grievance,pmfby|openagrinet:SchemeApplication,pmkisan|openagrinet:Grievance,pmkisan|openagrinet:SchemeApplication"
+              bindingKeys: "pmfby|openagrinet:Grievance,pmfby|openagrinet:SchemeApplication,pmkisan|openagrinet:Grievance,pmkisan|openagrinet:SchemeApplication,kcc|openagrinet:SchemeApplication,aif|openagrinet:SchemeApplication,aif|openagrinet:Grievance,khc|openagrinet:Grievance,smam|openagrinet:SchemeApplication"
               # Paired by position, tried in order: status names the binding on
               # its contract, support on its channel.
               providerIdAt: "message.contract.commitments[].offer.provider.id, message.support.channels[].provider.id"
@@ -428,6 +446,10 @@ modules:
                 otpVerifyPath: /ChatbotOTPVerified
                 otpVerifyActions: "support,status"
                 otpVerifyTimeoutMs: "10000"
+                otpVerifyBodyFields: "Types, Values, OTP"
+                otpVerifyIdentityFrom: "enrolmentId=Ben_id, applicant.mobile=Mobile"
+                otpVerifyOtpFrom: challenge.response.value
+                otpVerifyMethodFrom: "challenge.response.method=OTP"
               # The binding's host is the OTP service itself: OTP, the record,
               # then a follow-up read of its blockers.
               "pmkisan|openagrinet:SchemeApplication":
@@ -439,10 +461,126 @@ modules:
                 otpVerifyPath: /ChatbotOTPVerified
                 otpVerifyActions: status
                 otpVerifyTimeoutMs: "10000"
+                otpVerifyBodyFields: "Types, Values, OTP"
+                otpVerifyIdentityFrom: "enrolmentId=Ben_id, applicant.mobile=Mobile"
+                otpVerifyOtpFrom: challenge.response.value
+                otpVerifyMethodFrom: "challenge.response.method=OTP"
                 followUpPath: /ChatbotBeneficiaryStatus
                 followUpField: _beneficiaryStatus
                 followUpActions: status
                 followUpTimeoutMs: "10000"
+              # KCC (real, production: init sends a real SMS). A form login with a constant entityType buys
+              # the service token; the farmer's OTP buys a session (requestID) that gates the status call.
+              kcc:
+                authScheme: tokenHeader
+                tokenUrl: "https://fasalrin.gov.in/kccintegration/auth/token"
+                tokenEncoding: form
+                tokenExtraFields: "entityType=BHARATVISTAAR"
+                tokenUserField: userID
+                tokenUserEnv: KCC_USER_ID
+                tokenSecretField: password
+                tokenSecretEnv: KCC_PASSWORD
+                tokenResponseField: data.token
+                tokenTtl: 1h
+                headerName: token
+              # Bodies are sealed both ways (AES-256-CBC, fixed key, hex under data); a refusal comes back
+              # unsealed. The session is bound to the mobile it was bought for.
+              "kcc|openagrinet:SchemeApplication":
+                envelope: aesCbcFixedKey
+                envelopeKeyEnv: KCC_ENCRYPTION_KEY
+                # KCC issues its own IV; without it KCC answers "Unable to decrypting payload".
+                envelopeIvEnv: KCC_ENCRYPTION_IV
+                envelopeRequestField: data
+                envelopeResponsePaths: "data"
+                envelopeResponseOptional: true
+                sessionKeyAt: "context.transactionId,context.transaction_id"
+                sessionCaptureOn: init
+                sessionSendOn: status
+                sessionTokenField: requestID
+                sessionTtlField: expiresIn
+                # KCC answers "15 mins", which sessionTtlField cannot read, so this governs the requestID.
+                sessionTtl: 15m
+                sessionTtlMargin: 30s
+                sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobileNumber"
+                sessionHeader: X-KCC-Request-Session
+                sessionPrefix: ""
+              # AIF. The apiKey names the calling service; the farmer's bearer, bought on init by the OTP,
+              # is spent by status and by the ticket read.
+              aif:
+                authScheme: header
+                headerName: apiKey
+                headerValueEnv: AIF_API_KEY
+                # Wrong OTP (400) and unknown beneficiary (404) are the farmer's answer; 401 stays an outage.
+                answerStatuses: "400,404"
+              "aif|openagrinet:SchemeApplication":
+                sessionKeyAt: "context.transactionId,context.transaction_id"
+                sessionCaptureOn: init
+                sessionSendOn: status
+                sessionTokenField: Token
+                sessionTtlField: ExpiresIn
+                sessionTtl: 1h
+                sessionTtlMargin: 60s
+                sessionBindAt: "message.contract.commitments[].commitmentAttributes.beneficiaryId"
+              "aif|openagrinet:Grievance":
+                sessionKeyAt: "context.transactionId,context.transaction_id"
+                sessionBindingKey: "aif|openagrinet:SchemeApplication"
+                sessionSendOn: status
+                sessionBindAt: "message.contract.commitments[].commitmentAttributes.beneficiaryId"
+              # KHC (real UAT). Authorization carries the whole "ApiKey <key>" value; the
+              # farmer's token, bought on confirm by the OTP, is spent on the filing. 400/401/404 are the
+              # farmer's answer (unknown mobile, wrong OTP, unknown grievance), not an outage.
+              khc:
+                authScheme: header
+                headerName: Authorization
+                headerValueEnv: KHC_AUTH_HEADER
+                answerStatuses: "400,401,404"
+              "khc|openagrinet:Grievance":
+                sessionKeyAt: "context.transactionId,context.transaction_id"
+                sessionCaptureOn: confirm
+                sessionSendOn: support
+                sessionTokenField: data.token
+                sessionTtl: 1h
+                sessionTtlMargin: 60s
+                sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobile,message.support.channels[].farmerMobileNumber"
+                sessionHeader: X-KHC-Token
+                sessionPrefix: ""
+              # SMAM benefit status: a fixed service token in a header named Token.
+              smam:
+                authScheme: header
+                headerName: Token
+                headerValueEnv: SMAM_TOKEN
+          - id: AgricultureResource
+            config:
+              bindingKeys: "sathi|openagrinet:AgricultureResource,shc|openagrinet:AgricultureResource,gfr|openagrinet:AgricultureResource,gfr|openagrinet:AgricultureAdvisory"
+              # SATHI takes its key only in the JSON body; 409 is its "no stock" answer, mapped rather than failed.
+              sathi:
+                authScheme: body
+                bodyField: apiKey
+                bodyValueEnv: SATHI_API_KEY
+                answerStatuses: "409"
+              # SHC is GraphQL: a login query trades the refresh token for a 7-day access token, renewed after 6 days.
+              shc:
+                authScheme: tokenHeader
+                tokenUrl: "https://soilhealth4.dac.gov.in"
+                tokenRequestBody: '{"query":"query Query($refreshToken: String!) { generateAccessToken(refreshToken: $refreshToken) }"}'
+                tokenSecretField: variables.refreshToken
+                tokenSecretEnv: SHC_REFRESH_TOKEN
+                tokenResponseField: data.generateAccessToken.token
+                tokenTtl: 144h
+                headerName: Authorization
+                tokenHeaderPrefix: Bearer
+              # GFR (fertilizer recommendation) runs on the same Soil Health host and login as SHC, so it reuses
+              # SHC's refresh token. The soil test needs the token; the recommendation ignores it.
+              gfr:
+                authScheme: tokenHeader
+                tokenUrl: "https://soilhealth4.dac.gov.in"
+                tokenRequestBody: '{"query":"query Query($refreshToken: String!) { generateAccessToken(refreshToken: $refreshToken) }"}'
+                tokenSecretField: variables.refreshToken
+                tokenSecretEnv: SHC_REFRESH_TOKEN
+                tokenResponseField: data.generateAccessToken.token
+                tokenTtl: 144h
+                headerName: Authorization
+                tokenHeaderPrefix: Bearer
       steps:
         - validateSign
         - checkCrossNetworkRequester
@@ -452,6 +590,7 @@ modules:
         - KnowledgeAdvisory
         - AgricultureFacility
         - Grievance
+        - AgricultureResource
         - sign
 
   # provider-publish: the catalogue system publishes at /publish, signed as the
@@ -496,6 +635,8 @@ modules:
             location: "https://raw.githubusercontent.com/OpenAgriNet/protocol-specifications-v2/refs/tags/core-v2.1.0-lts/api/v2.0.0/beckn.yaml"
             cacheTTL: "3600"
             extendedSchema_enabled: "true"
+            # All v0.2 schema packs are now published on openagrinet.github.io; no rewrite to the
+            # deleted network-specs bv-migration branch (which 404s). Resolve schema URLs as published.
             extendedSchema_cacheTTL: "86400"
             extendedSchema_maxCacheSize: "100"
             extendedSchema_downloadTimeout: "30"

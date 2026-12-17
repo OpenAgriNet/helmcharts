@@ -12,9 +12,9 @@ app:
   networkId: local-network
 
 database:
-  host: discovery-db-rw
+  host: postgresql-rw
   passwordSecret:
-    name: discovery-db
+    name: postgresql-discovery
 
 becknSpec:
   url: https://example.invalid/beckn.yaml

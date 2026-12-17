@@ -8,7 +8,7 @@
     "timestamp": "2026-11-23T09:30:00Z",
     "bppUri": "https://oan.dev",
     "schemaContext": [
-      "https://raw.githubusercontent.com/OpenAgriNet/network-specs/bv-migration/schema/AgricultureResource/v0.2/context.jsonld#openagrinet:AgricultureResource"
+      "https://openagrinet.github.io/network-specs/schema/AgricultureResource/v0.2/context.jsonld#openagrinet:AgricultureResource"
     ],
     "networkId": "oan.dev",
     "senderId": "oan.dev",
@@ -35,7 +35,7 @@
                 "count": 1
               },
               "resourceAttributes": {
-                "@context": "https://raw.githubusercontent.com/OpenAgriNet/network-specs/bv-migration/schema/AgricultureResource/v0.2/context.jsonld",
+                "@context": "https://openagrinet.github.io/network-specs/schema/AgricultureResource/v0.2/context.jsonld",
                 "@type": "openagrinet:AgricultureResource",
                 "cropCode": "A0102",
                 "seedClass": "CERTIFIED I",

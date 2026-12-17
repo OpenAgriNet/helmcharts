@@ -1,0 +1,6 @@
+global:
+  imagePullSecrets:
+    - name: dhi-pull-secret
+server:
+  service:
+    type: ClusterIP

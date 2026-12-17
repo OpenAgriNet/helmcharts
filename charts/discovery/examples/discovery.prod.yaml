@@ -30,7 +30,7 @@ logLevel: info
 
 database:
   urlSecret:
-    name: discovery-db
+    name: postgresql-discovery
     key: uri
 
   # OFF in production. Migrating is a step someone decides to take, on a

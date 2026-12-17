@@ -8,16 +8,16 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 |---|---|---|
 | [`common`](charts/common) | library | Shared template helpers — names, labels, image refs, probes, resources, service account, env config, dependency waits. Renders nothing; never installed directly. |
 | [`template`](charts/template) | application | Complete, working starter chart built on `common`. Copy it to bootstrap a service chart. |
-| [`postgresql-cnpg`](charts/postgresql-cnpg) | application | CloudNativePG-managed PostgreSQL cluster. One release per database. Requires the CNPG operator. |
+| [Shared PostgreSQL](config/migration/fresh-cluster.md) | application | Upstream CNPG cluster chart with a DHI PostgreSQL image. The rehearsal provisions workload databases and roles separately. |
 | [`postgresql-migration`](charts/postgresql-migration) | application | Flyway migrations as a Job. Creates the per-service databases and applies versioned SQL. |
 | [`qdrant`](charts/qdrant) | application | Single-node Qdrant — shared vector-index infrastructure. Currently used by `knowledge-provider` as its DEV vector store. |
 | [`minio`](charts/minio) | application | Single-node MinIO — shared blob-storage infrastructure. Currently used by `knowledge-provider`. |
-| [`redis`](charts/redis) | application | Single-pod Redis, in memory only, password required — form-session state for `decision-support-system`. Restarts empty by design; no HA, no persistence. |
-| [`keycloak`](charts/keycloak) | application | Auth for the registry, on the Sunbird RC Keycloak image. Imports the realm the registry expects. |
-| [`registry`](charts/registry) | application | The OAN participant registry, on Sunbird RC core. Needs `postgresql-cnpg` and `keycloak`. |
-| [`discovery`](charts/discovery) | application | The OAN Beckn discover-and-publish service. Needs `postgresql-cnpg` **with pgvector**. |
+| [`redis`](charts/redis) | application | Redis 8 — the one shared Redis. The groundhog2k chart 2.5.0 committed whole and unmodified (dev runs it on the DHI `dhi.io/redis` image). Clients read the password from Secret `redis/password`. |
+| [`keycloak`](charts/keycloak) | application | Keycloak 26 — Knowledge Provider and dashboard sign-in. The codecentric `keycloakx` chart 7.4.0 committed whole and unmodified; runs the DHI `dhi.io/keycloak` image. Per-environment configuration lives in `config/<env>/`. |
+| [`registry`](charts/registry) | application | The OAN participant registry, on Sunbird RC core. Needs PostgreSQL and Keycloak. |
+| [`discovery`](charts/discovery) | application | The OAN Beckn discover-and-publish service. Needs PostgreSQL with pgvector. |
 | [`adapter-service`](charts/adapter-service) | application | The OAN Beckn adapters. One chart, installed once per `role` — `provider`, `network` or `experience`. Needs `registry`. |
-| [`kong`](charts/kong) | application | Kong — the cluster's API gateway and ingress controller, in one release. The official `kong` chart 3.2.0 committed whole and unmodified. Per-environment configuration lives in the infra-automation repository. |
+| [`kong`](charts/kong) | application | Kong — the cluster's API gateway and ingress controller, in one release. The official `kong` chart 3.2.0 committed whole and unmodified. Per-environment configuration lives in `config/<env>/`. |
 | [`registry-seed`](charts/registry-seed) | application | Seeds the registry — adapter identities, upstreams, capability bindings and schemas — as a re-runnable Job. Reports the key osid each adapter needs. |
 | [`cert-manager`](charts/cert-manager) | application | X.509 certificate management. The official `cert-manager` chart v1.21.2 committed whole and unmodified. Its CRDs are applied out of band — three exceed the annotation size limit. |
 | [`cert-manager-issuers`](charts/cert-manager-issuers) | application | Let's Encrypt `ClusterIssuer`s. Separate from `cert-manager` because one release cannot register a CRD and create an instance of it. |
@@ -29,6 +29,7 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 | [`grafana`](charts/grafana) | application | Grafana — dashboards and Explore over the OTel data in ClickHouse. The official `grafana` chart 13.2.6 (Grafana 13.2.2, from `grafana-community`) committed whole and unmodified. |
 | [`opentelemetry-collector`](charts/opentelemetry-collector) | application | The OTel Collector — receives OTLP from the services and collects pod logs and kubelet metrics, writing all of it to ClickHouse. The official `opentelemetry-collector` chart 0.173.1 (collector 0.160.0) committed whole and unmodified. |
 | [`grafana-provisioning`](charts/grafana-provisioning) | application | OAN's Grafana content — the OAN Alerts, discovery overview, Network API, Providers and Infra dashboards, the functional alert rules and Slack routing — as ConfigMaps the `grafana` chart's sidecars load. The same files as the quick-start. |
+| [`metabase`](charts/metabase) | application | Metabase — BI dashboards and questions over the OAN databases. The pmint93 `metabase` chart 2.27.8 committed whole and unmodified; runs the DHI `dhi.io/metabase` image. Its application database is `metabase` in the unified PostgreSQL. Per-environment configuration lives in `config/<env>/`. |
 
 ## How they fit together
 
@@ -36,7 +37,6 @@ Helm charts for deploying and managing OpenAgriNet (OAN) platform services.
 charts/
 ├── common/          # library chart — shared helpers
 ├── template/        # starter chart — copy this to build a service chart
-├── postgresql-cnpg/     # data store
 ├── postgresql-migration/# schema migrations (Flyway Job)
 ├── qdrant/               # shared vector-index infrastructure
 ├── minio/                # shared blob-storage infrastructure
@@ -69,17 +69,14 @@ helpers apply.
 
 ## The registry stack
 
-Three charts, deployed in this order — the ordering is not optional:
+Prepare PostgreSQL databases and owners for Registry and Keycloak before installing the charts. The [fresh-cluster profile](config/migration/fresh-cluster.md) provides the shared PostgreSQL infrastructure. Database ownership and grants for these two services are provisioned separately.
 
 ```bash
-# 1. Database cluster. Creates BOTH databases: `registry` via bootstrap.initdb
-#    and `keycloak` via a CNPG Database object, each owned by its own role.
-helm install postgres charts/postgresql-cnpg -n postgres -f charts/postgresql-cnpg/examples/postgres.dev.yaml
 # 2. Secrets, before anything that reads them. One Secret per value, pulled from
 #    OpenBao and mirrored where a second namespace needs it (see Secrets below):
-#      infra-automation: ./scripts/manage-secrets.py generate --env dev
-# 3. Keycloak — imports the sunbird-rc realm it ships with, on first start
-helm install keycloak    charts/keycloak        -n keycloak -f charts/keycloak/examples/keycloak.dev.yaml
+#      ./scripts/secrets.sh generate -e dev && ./scripts/secrets.sh push -e dev
+# 3. Keycloak — charts/keycloak (codecentric keycloakx) deploys through config/<env>.
+#    The registry runs with authentication off, so it needs no realm here.
 # 4. Registry
 helm install registry    charts/registry        -n registry -f charts/registry/examples/registry.dev.yaml
 # 5. Seed it: adapter identities, upstreams, bindings, schemas. Re-runnable.
@@ -88,8 +85,7 @@ helm install registry    charts/registry        -n registry -f charts/registry/e
 helm install registry-seed charts/registry-seed -n registry -f my-seed-values.yaml
 ```
 
-`postgresql-migration` is deliberately not in that list: both databases come from
-the cluster chart, and Sunbird RC and Keycloak each manage their own schema, so
+`postgresql-migration` is deliberately not in that list: both databases already exist, and Sunbird RC and Keycloak each manage their own schema, so
 there is nothing for Flyway to apply yet. It joins the flow when OAN adds schemas
 of its own.
 
@@ -101,15 +97,9 @@ README documents where it deliberately deviates and why. Full walkthrough:
 
 ## The discovery service
 
-Two charts, and one prerequisite that is easy to miss:
+Provision a PostgreSQL database with pgvector and enable the `vector` extension using an administrator. Use a dedicated Discovery login and configure the connection in the release values.
 
 ```bash
-# 1. Its own database — pgvector on PostgreSQL 16, with the `vector` extension
-#    created at bootstrap. Both are required: no stock CNPG operand image has
-#    pgvector, and `vector` is not a trusted extension, so the owner the service
-#    connects as cannot create it itself.
-helm install discovery-db charts/postgresql-cnpg -n postgres -f charts/postgresql-cnpg/examples/discovery-db.dev.yaml
-# 2. The service
 helm install discovery    charts/discovery       -n discovery -f charts/discovery/examples/discovery.dev.yaml
 ```
 
@@ -215,10 +205,9 @@ helm install openbao charts/openbao -n openbao -f charts/openbao/examples/openba
 # 3. One-time setup: init (writes the root token and recovery keys to the
 #    file given -- move it to the password manager), KV v2 at secret/,
 #    Kubernetes auth, a read-only policy for oan/<env>/*, the role ESO uses,
-#    and the role the backup CronJob uses. The script lives in the
-#    infra-automation repository, which owns cluster bring-up; its
-#    install-services.sh runs it as part of a deploy.
-../infra-automation/scripts/openbao-configure.sh --env dev --init-out ~/openbao-dev-init.json
+#    and the role the backup CronJob uses. scripts/deploy.sh runs it as part
+#    of a deploy.
+./scripts/secrets.sh setup -e dev --init-out ~/openbao-dev-init.json
 
 # 4. The operator, the mirror, and the store they read
 helm install external-secrets charts/external-secrets -n external-secrets --create-namespace
@@ -229,7 +218,7 @@ helm install openbao-store    charts/openbao-cluster-secret-store \
   --set caProvider.namespace=openbao
 
 # 5. Write the values, then declare which ones reach the cluster
-kubectl -n openbao exec -it openbao-0 -c openbao -- bao kv put secret/oan/dev/registry-db username=... password=...
+kubectl -n openbao exec -it openbao-0 -c openbao -- bao kv put secret/oan/dev/postgresql-registry username=... password=...
 helm install openbao-secrets charts/openbao-secrets -n external-secrets
 ```
 
@@ -243,7 +232,7 @@ helm install openbao-secrets charts/openbao-secrets -n external-secrets
 | Audit log on | `kubectl -n openbao exec openbao-0 -c openbao -- bao audit list` (with `BAO_TOKEN`) | `file/` and `stdout/` |
 | ESO can log in | `kubectl get clustersecretstore openbao` | `READY True` |
 | Values arrive | `kubectl -n external-secrets get externalsecret` | every row `SecretSynced` |
-| Mirrored | `kubectl -n registry get secret registry-db` | exists |
+| Mirrored | `kubectl -n registry get secret postgresql-registry` | exists |
 | Policy is tight | an `ExternalSecret` for `oan/prod/...` on the dev cluster | `SecretSyncedError`, "permission denied" |
 | Store is fenced | an `ExternalSecret` on the `openbao` store in any namespace but `external-secrets` | `SecretSyncedError`, "not allowed from namespace" |
 | Network is fenced | `curl -k https://openbao.openbao.svc:8200/v1/sys/health` from a pod in `default` | times out |
@@ -280,8 +269,8 @@ in place, and diff before against after.
 
 ```bash
 ./scripts/secrets-snapshot.sh > before.txt              # hashes only, no values
-BAO_TOKEN="$(../infra-automation/scripts/openbao-login.sh --env dev)" ./scripts/asm-to-openbao.sh --env dev --dry-run
-BAO_TOKEN="$(../infra-automation/scripts/openbao-login.sh --env dev)" ./scripts/asm-to-openbao.sh --env dev
+BAO_TOKEN="$(./scripts/secrets.sh token -e dev)" ./scripts/asm-to-openbao.sh --env dev --dry-run
+BAO_TOKEN="$(./scripts/secrets.sh token -e dev)" ./scripts/asm-to-openbao.sh --env dev
 helm install openbao-store charts/openbao-cluster-secret-store \
   --set server=https://openbao.openbao.svc.cluster.local:8200 \
   --set caProvider.type=Secret --set caProvider.name=openbao-server-tls \

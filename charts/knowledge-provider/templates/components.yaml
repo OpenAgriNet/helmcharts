@@ -1,0 +1,19 @@
+{{- $resources := dict
+  "api" (list "configmap" "deployment" "ingress" "pvc" "service" "serviceaccount")
+  "worker" (list "configmap" "deployment" "pvc" "serviceaccount")
+  "ui" (list "configmap" "deployment" "ingress" "service" "serviceaccount")
+-}}
+{{- range $role := list "api" "worker" "ui" }}
+  {{- if (index $.Values $role).enabled }}
+    {{- $values := include "knowledge-provider.componentValues" (dict "root" $ "role" $role) | fromYaml }}
+    {{- /* Retain the role names used in resource selectors in previous releases. */}}
+    {{- $chart := dict "Name" $role "Version" $.Chart.Version "AppVersion" $.Chart.AppVersion }}
+    {{- $context := dict "Values" $values "Chart" $chart "Release" $.Release "Capabilities" $.Capabilities "ParentChart" $.Chart }}
+    {{- range index $resources $role }}
+      {{- $name := printf "knowledge-provider.%s.%s" $role . }}
+      {{- with (include $name $context | trim) }}
+{{ printf "\n---\n%s\n" . }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}

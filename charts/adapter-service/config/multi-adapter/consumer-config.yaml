@@ -39,6 +39,14 @@ plugins:
       enableMetrics: "true"
       enableTracing: "true"
       enableLogs: "true"
+      # Largest body kept per call, in bytes. spanBodyBytes (provider bodies): 0 keeps none.
+      # auditBodyBytes (Beckn bodies): 0 keeps all.
+      spanBodyBytes: "16384"
+      auditBodyBytes: "16384"
+      # Records sent per batch. Keep batch x body under 3 MB (collector takes 4 MB):
+      # traceBatchSize x 2 x spanBodyBytes, auditBatchSize x auditBodyBytes.
+      traceBatchSize: "64"
+      auditBatchSize: "128"
 
 modules:
   - name: consumer-adapter

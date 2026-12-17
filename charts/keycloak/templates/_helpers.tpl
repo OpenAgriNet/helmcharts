@@ -1,175 +1,97 @@
+{{/* vim: set filetype=mustache: */}}
 {{/*
-# ============================================================================
-# KEYCLOAK (SUNBIRD RC) CHART HELPERS
-# Owner: OpenAgriNet Engineering Team
-# Purpose: chart-local helpers delegating to common, plus the realm-import
-#          and legacy-Keycloak database wiring this chart needs.
-# ============================================================================
+Expand the name of the chart.
 */}}
-
 {{- define "keycloak.name" -}}
-{{- include "common.name" . -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/*
+Create a default fully qualified app name.
+*/}}
 {{- define "keycloak.fullname" -}}
-{{- include "common.fullname" . -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
 {{- end }}
 
+{{/*
+Create chart name and version as used by the chart label.
+*/}}
+{{- define "keycloak.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Common labels
+*/}}
 {{- define "keycloak.labels" -}}
-{{- include "common.labels" . -}}
+helm.sh/chart: {{ include "keycloak.chart" . }}
+{{ include "keycloak.selectorLabels" . }}
+app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | toString | trunc 63 | trimSuffix "-" | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- range $key, $value := .Values.commonLabels }}
+{{ printf "%s: %s" $key (tpl $value $ | quote) }}
+{{- end }}
 {{- end }}
 
+{{/*
+Selector labels
+*/}}
 {{- define "keycloak.selectorLabels" -}}
-{{- include "common.selectorLabels" . -}}
+app.kubernetes.io/name: {{ include "keycloak.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{/*
+Create the name of the service account to use
+*/}}
 {{- define "keycloak.serviceAccountName" -}}
-{{- include "common.serviceAccount.name" . -}}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "keycloak.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
 {{- end }}
-
-{{- define "keycloak.image" -}}
-{{- include "common.image" . -}}
-{{- end }}
-
-{{- define "keycloak.envConfigMapName" -}}
-{{- include "common.envConfigMapName" . -}}
 {{- end }}
 
 {{/*
-The base URL other services use to reach this Keycloak, including the /auth
-context path the legacy distribution serves under. The registry's issuer check
-compares against exactly this, so it must match what the registry is given.
+Create the service DNS name.
 */}}
-{{- define "keycloak.url" -}}
-{{- printf "http://%s.%s.svc.cluster.local:%v/auth" (include "keycloak.fullname" .) .Release.Namespace .Values.service.port -}}
+{{- define "keycloak.serviceDnsName" -}}
+{{ include "keycloak.fullname" . }}-headless.{{ include "keycloak.namespace" . }}.svc.{{ .Values.clusterDomain }}
 {{- end }}
 
 {{/*
-Name of the ConfigMap holding the realm export.
-
-The chart renders its own by default. An existingConfigMap wins, for the case
-where the realm is managed outside the chart entirely.
+Namespace for all resources. Callers can override via .Values.namespaceOverride.
 */}}
-{{- define "keycloak.realmConfigMapName" -}}
-{{- if .Values.realmImport.existingConfigMap -}}
-{{- .Values.realmImport.existingConfigMap -}}
-{{- else -}}
-{{- printf "%s-realm" (include "keycloak.fullname" .) -}}
-{{- end -}}
+{{- define "keycloak.namespace" -}}
+{{- default .Release.Namespace .Values.namespaceOverride -}}
 {{- end }}
 
-{{/*
-Emits "true" when this chart renders the realm ConfigMap itself, i.e. whenever
-the realm is not being supplied by an out-of-band ConfigMap.
-*/}}
-{{- define "keycloak.renderRealmConfigMap" -}}
-{{- if and .Values.realmImport.enabled (not .Values.realmImport.existingConfigMap) -}}
-{{- true -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-The realm JSON: an inline override if given, otherwise the file shipped in the
-chart under files/.
-*/}}
-{{- define "keycloak.realmJson" -}}
-{{- if .Values.realmImport.realmJson -}}
-{{- .Values.realmImport.realmJson -}}
-{{- else -}}
-{{- $json := .Files.Get .Values.realmImport.file -}}
-{{- if not $json -}}
-{{- fail (printf "%s: realmImport is enabled but %q is not present in the chart, and neither realmImport.realmJson nor realmImport.existingConfigMap is set." .Chart.Name .Values.realmImport.file) -}}
-{{- end -}}
-{{- $json -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-Path the realm file is mounted at, which is what KEYCLOAK_IMPORT points to.
-*/}}
-{{- define "keycloak.realmImportPath" -}}
-{{- printf "%s/%s" (.Values.realmImport.mountPath | trimSuffix "/") .Values.realmImport.fileName -}}
-{{- end }}
-
-{{/*
-Environment for the legacy (WildFly) Keycloak distribution. This image predates
-Keycloak's KC_* variables, so it takes DB_VENDOR/DB_ADDR and friends. Values
-mirror the compose stack.
-*/}}
-{{- define "keycloak.env" -}}
-{{- $db := .Values.database }}
-{{- if not $db.host }}
-{{- fail (printf "%s: database.host is required - point it at the PostgreSQL primary service, e.g. postgres-rw" .Chart.Name) }}
-{{- end }}
-{{- if not $db.passwordSecret.name }}
-{{- fail (printf "%s: database.passwordSecret.name is required - this chart renders no passwords" .Chart.Name) }}
-{{- end }}
-{{- if not .Values.admin.passwordSecret.name }}
-{{- fail (printf "%s: admin.passwordSecret.name is required - this chart renders no passwords" .Chart.Name) }}
-{{- end }}
-{{- if and .Values.realmImport.enabled (not .Values.realmImport.seedUserSecret.name) }}
-{{- fail (printf "%s: realmImport.seedUserSecret.name is required while realmImport is enabled - the realm carries ${env.REGISTRY_SEED_PASSWORD} for the `no-user` account, which is the identity that WRITES to the registry. With nothing to substitute, Keycloak would import that literal string as the password." .Chart.Name) }}
-{{- end }}
-{{- if and .Values.realmImport.enabled (not .Values.realmImport.adminClientSecret.name) }}
-{{- fail (printf "%s: realmImport.adminClientSecret.name is required while realmImport is enabled - the realm carries ${env.KEYCLOAK_ADMIN_CLIENT_SECRET} for the admin-api client, and with nothing to substitute it Keycloak would import that literal string as the secret." .Chart.Name) }}
-{{- end }}
-- name: DB_VENDOR
-  value: {{ $db.vendor | quote }}
-- name: DB_ADDR
-  value: {{ $db.host | quote }}
-- name: DB_PORT
-  value: {{ $db.port | quote }}
-- name: DB_DATABASE
-  value: {{ $db.name | quote }}
-- name: DB_USER
-  value: {{ $db.user | quote }}
-{{- with $db.schema }}
-- name: DB_SCHEMA
-  value: {{ . | quote }}
-{{- end }}
-- name: DB_PASSWORD
+{{- define "keycloak.databasePasswordEnv" -}}
+{{- if or .Values.database.password .Values.database.existingSecret -}}
+- name: KC_DB_PASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ $db.passwordSecret.name }}
-      key: {{ $db.passwordSecret.key }}
-- name: KEYCLOAK_USER
-  value: {{ .Values.admin.username | quote }}
-- name: KEYCLOAK_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.admin.passwordSecret.name }}
-      key: {{ .Values.admin.passwordSecret.key }}
-- name: PROXY_ADDRESS_FORWARDING
-  value: {{ .Values.proxyAddressForwarding | quote }}
-{{- if .Values.realmImport.enabled }}
-- name: KEYCLOAK_IMPORT
-  value: {{ include "keycloak.realmImportPath" . | quote }}
-- name: KEYCLOAK_ADMIN_CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.realmImport.adminClientSecret.name }}
-      key: {{ .Values.realmImport.adminClientSecret.key }}
-- name: REGISTRY_SEED_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.realmImport.seedUserSecret.name }}
-      key: {{ .Values.realmImport.seedUserSecret.key }}
-{{- end }}
-{{- with (include "common.env" . | trim) }}
-{{ . }}
-{{- end }}
-{{- end }}
+      name: {{ .Values.database.existingSecret | default (printf "%s-database" (include "keycloak.fullname" . ))}}
+      key: {{ .Values.database.existingSecretKey | default "password" }}
+  {{- end }}
+{{- end -}}
 
 {{/*
-Dependency waits, derived from this chart's own settings so there is nothing to
-keep in sync: the host comes from database.host, which is the same value the
-container connects to.
+Renders a complete tree, even values that contains template.
 */}}
-{{- define "keycloak.waitFor" -}}
-{{- $tcp := list -}}
-{{- if .Values.waitFor.database }}
-{{- $tcp = append $tcp (dict "name" "database" "host" .Values.database.host "port" .Values.database.port) -}}
+{{- define "keycloak.render" -}}
+  {{- if typeIs "string" .value }}
+    {{- tpl .value .context }}
+  {{ else }}
+    {{- tpl (.value | toYaml) .context }}
+  {{- end }}
 {{- end -}}
-{{- $tcp = concat $tcp (.Values.waitFor.extraTcp | default list) -}}
-{{- include "common.waitFor" (dict "ctx" . "tcp" $tcp "http" (.Values.waitFor.extraHttp | default list)) -}}
-{{- end }}

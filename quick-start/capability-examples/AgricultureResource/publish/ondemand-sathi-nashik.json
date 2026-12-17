@@ -35,7 +35,7 @@
               "name": "SATHI certified seed stock - Nashik, Maharashtra"
             },
             "resourceAttributes": {
-              "@context": "https://raw.githubusercontent.com/OpenAgriNet/network-specs/bv-migration/schema/AgricultureResource/v0.2/context.jsonld",
+              "@context": "https://openagrinet.github.io/network-specs/schema/AgricultureResource/v0.2/context.jsonld",
               "@type": "openagrinet:AgricultureResource",
               "informationMode": "OnDemand",
               "subjectCategories": [
@@ -105,7 +105,7 @@
               "actions": [
                 {
                   "action": "select",
-                  "operationRef": "https://raw.githubusercontent.com/OpenAgriNet/network-specs/bv-migration/api/external/sathi/stock/v0.2/openapi.yaml#/paths/~1inv-apis2~1stock~1getSeedAvailability/post"
+                  "operationRef": "https://openagrinet.github.io/network-specs/api/external/sathi/stock/v0.2/openapi.yaml#/paths/~1inv-apis2~1stock~1getSeedAvailability/post"
                 }
               ]
             }

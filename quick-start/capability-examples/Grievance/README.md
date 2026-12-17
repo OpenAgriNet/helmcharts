@@ -47,9 +47,8 @@ Verified 2026-11-20 against `mockpmkisan`, not against the real service.
 
 The files ending `-aif` are Agriculture Infrastructure Fund, not PM-KISAN:
 different provider, different pack version, different fields. They name
-`v0.2`, and the adapter resolves it: `extendedSchema_contextRewrite` maps the
-pinned `openagrinet.github.io` Grievance URL onto the `bv-migration` branch, so
-these send as they stand. Nothing has to be served locally.
+`v0.2`, and the adapter reads that pack straight from its pinned
+`openagrinet.github.io` Grievance URL, so these send as they stand. Nothing has to be served locally.
 
 `publish/ondemand-aif.json` publishes the whole AIF catalog, both resources —
 the loan resource as `SchemeApplication/v0.2` and the support tickets as

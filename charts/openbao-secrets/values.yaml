@@ -5,7 +5,7 @@
 # Kubernetes Secret in this release's namespace, and Reflector mirrors it into
 # the namespaces that read it.
 #
-# THE NAMES HERE MUST MATCH manage-secrets.py. It writes one entry per secret to
+# THE NAMES HERE MUST MATCH WHAT IS PUSHED: one entry per secret at
 # secret/oan/<env>/<name> in OpenBao; this reads oan/<env>/<name> back (the
 # `secret` mount comes from the store). A name that exists in one
 # and not the other fails as a Secret that never appears, which surfaces as a
@@ -29,16 +29,27 @@ secretStoreRef:
 refreshInterval: 1h
 
 secrets:
-  # -- databases. The operator namespace needs each one because CNPG reconciles
-  #    the role from it; the service namespace because the service connects.
-  - name: registry-db
-    namespaces: [postgres, registry]
-  - name: keycloak-db
-    namespaces: [postgres, keycloak]
-  - name: discovery-db
-    namespaces: [postgres, discovery]
-  - name: postgres-superuser
-    namespaces: [postgres]
+  # -- databases, all on the unified cluster postgresql/postgresql. The cluster's
+  #    namespace needs each one because CNPG reconciles the role from it; the
+  #    service namespace because the service connects.
+  - name: postgresql-registry
+    namespaces: [postgresql, registry]
+  - name: postgresql-discovery
+    namespaces: [postgresql, discovery]
+  - name: postgresql-keycloak
+    namespaces: [postgresql, keycloak]
+  - name: postgresql-registry-keycloak
+    namespaces: [postgresql]
+  - name: postgresql-knowledge-provider
+    namespaces: [postgresql, knowledge-provider]
+  - name: postgresql-temporal
+    namespaces: [postgresql, knowledge-provider]
+  - name: postgresql-langfuse
+    namespaces: [postgresql, langfuse]
+  - name: postgresql-metabase
+    namespaces: [postgresql, metabase]
+  - name: metabase-encryption
+    namespaces: [metabase]
 
   # -- identity
   - name: keycloak-admin
@@ -54,8 +65,8 @@ secrets:
   - name: registry-default-user
     namespaces: [registry]
 
-  # -- adapter identities. keyId inside these is filled in by
-  #    resolve-key-ids.sh AFTER the registry has been seeded, so these entries
+  # -- adapter identities. keyId inside these is filled in with
+  #    the osid the registry reports AFTER it has been seeded, so these entries
   #    change once per environment after the first bring-up.
   #
   #  network-adapter (single mode) reads all three identities and provider-upstream;
@@ -71,3 +82,10 @@ secrets:
   # by its config rather than substituted into it.
   - name: provider-upstream
     namespaces: [provider-adapter, network-adapter]
+
+  # -- chat UI login tokens. One RSA pair from secrets.sh, split so the UI
+  #    namespace never holds the private key.
+  - name: bharat-oan-api-jwt-keys
+    namespaces: [bharat-oan-api]
+  - name: oan-ui-jwt-public-key
+    namespaces: [oan-ui]

@@ -153,3 +153,16 @@ secretEnv: {}
 
 # Raw env entries, passed through verbatim.
 extraEnv: []
+
+command: []
+args: []
+extraVolumes: []
+extraVolumeMounts: []
+
+cronJob:
+  enabled: false
+  schedule: ""
+  timeZone: ""
+  suspend: true
+  backoffLimit: 1
+  activeDeadlineSeconds: 3600

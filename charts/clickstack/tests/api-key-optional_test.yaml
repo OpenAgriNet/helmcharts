@@ -1,0 +1,34 @@
+suite: Test HyperDX API key is optional until the UI issues one
+tests:
+  - it: should render the app Secret without api-key when apiKey is empty
+    template: secrets.yaml
+    set:
+      hyperdx: {apiKey: ""}
+    documentSelector: {path: metadata.name, value: RELEASE-NAME-clickstack-app-secrets}
+    asserts:
+      - notExists: {path: data}
+  - it: should render api-key when apiKey is set
+    template: secrets.yaml
+    set:
+      hyperdx: {apiKey: "real-key"}
+    documentSelector: {path: metadata.name, value: RELEASE-NAME-clickstack-app-secrets}
+    asserts:
+      - equal: {path: 'data["api-key"]', value: cmVhbC1rZXk=}
+  - it: should read the key as optional in the collector
+    template: otel-collector-deployment.yaml
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HYPERDX_API_KEY
+            valueFrom:
+              secretKeyRef: {name: RELEASE-NAME-clickstack-app-secrets, key: api-key, optional: true}
+  - it: should roll the app when the key changes
+    template: hyperdx-deployment.yaml
+    set:
+      hyperdx: {apiKey: "real-key"}
+    asserts:
+      - notEqual:
+          path: spec.template.metadata.annotations["checksum/api-key"]
+          value: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

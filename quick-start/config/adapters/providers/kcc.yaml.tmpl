@@ -23,15 +23,11 @@ __PROVIDER_CONFIG__ Grievance
               "__PARTICIPANT_ID__|openagrinet:SchemeApplication":
                 # Every body travels sealed, in both directions: AES-256-CBC
                 # under a fixed key shared out of band, written as hex under
-                # data. KCC states its own IV rather than deriving one from the
-                # key, which is now confirmed: the credentials carry a separate
-                # sixteen-byte value, and without naming it here the adapter
-                # falls back to the key's first block and KCC answers "Unable
-                # to decrypting payload". Observed against the provider,
-                # 2026-12-01.
+                # data. The IV is the key's first sixteen bytes unless
+                # KCC_ENCRYPTION_IV names one -- the one fact KCC has not
+                # confirmed, and the only thing that changes if they do.
                 envelope: aesCbcFixedKey
                 envelopeKeyEnv: KCC_ENCRYPTION_KEY
-                envelopeIvEnv: KCC_ENCRYPTION_IV
                 envelopeRequestField: data
                 envelopeResponsePaths: "data"
                 # A refusal -- a wrong OTP, an unknown mobile -- comes back
@@ -51,14 +47,10 @@ __PROVIDER_CONFIG__ Grievance
                 sessionSendOn: status
                 sessionTokenField: requestID
                 sessionTtlField: expiresIn
-                # The contract said 300 seconds. The provider answers
-                # "15 mins", which sessionTtlField cannot read as a number
-                # either, so this fallback is what actually governs the held
-                # requestID -- and at five minutes it threw away sessions KCC
-                # was still honouring, telling a farmer with a valid code to
-                # start again. Fifteen is what KCC states. Observed against
-                # the provider, 2026-12-02.
-                sessionTtl: 15m
+                # KCC says 300 seconds; these are the floor when it says
+                # nothing, and the slack that keeps a session from being spent
+                # in the second it expires.
+                sessionTtl: 5m
                 sessionTtlMargin: 30s
                 # The session was bought for one mobile number. Without this a
                 # transaction id alone is enough to read another farmer's
