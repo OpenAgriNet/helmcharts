@@ -13,7 +13,7 @@
 #   4. secrets   no file: generate it (empty store) or pull it (store has values);
 #                then push whatever changed
 #   4b. converge wait for every ExternalSecret and Reflector mirror, re-reconcile
-#                CNPG roles/databases and restart this environment's pods stuck on
+#                this environment's CNPG roles/databases, restart its pods stuck on
 #                a mirrored Secret they reference; anything still failing is
 #                listed at the end and the run exits 1
 #   5. seed      wait for registry-seed, then secrets.sh key-ids (keyId, push, restart)
@@ -67,6 +67,20 @@ note_unresolved() { echo "WARNING: $*"; unresolved+=("$*"); }
 # is failing: on a converged cluster it changes nothing.
 # An annotation change is a spec-less update CNPG reconciles on and Argo CD does
 # not track, so it causes no drift.
+# The items of a `kubectl get -A -o json` list that this environment's
+# Applications deployed: Helm's instance label is one of their releases in that
+# namespace, or Argo CD's tracking annotation names one of them.
+owned_items() {
+  # shellcheck disable=SC2016 # $owned, $apps, $key, $app are yq variables
+  OWNED="$(xargs <<<"$app_releases")" APPS="$app_names" yq -p json -o json '
+    (strenv(OWNED) | split(" ")) as $owned
+    | (strenv(APPS) | split(" ")) as $apps
+    | [.items[]
+       | (.metadata.labels["app.kubernetes.io/instance"] // "") as $rel
+       | (.metadata.namespace + "/" + $rel) as $key
+       | ((.metadata.annotations["argocd.argoproj.io/tracking-id"] // "") | split(":") | .[0]) as $app
+       | select(($rel != "" and ($owned | any_c(. == $key))) or ($app != "" and ($apps | any_c(. == $app))))]'
+}
 nudge() { kubectl -n "$1" annotate "$2" "$3" "oan.in/reconcile-nudge=$(date +%s)" --overwrite >/dev/null; }
 converge() {
   local budget="${1:-180}" deadline
@@ -111,8 +125,10 @@ converge() {
 
   if kubectl get crd clusters.postgresql.cnpg.io >/dev/null 2>&1; then
     info "CloudNativePG roles and databases"
+    # Only this environment's Clusters and Databases: another environment's are
+    # neither nudged nor counted.
     failed_roles() {
-      kubectl get cluster -A -o json | yq -p json '.items[]
+      kubectl get cluster -A -o json | owned_items | yq -p json '.[]
         | select(.status.managedRolesStatus.cannotReconcile != null)
         | .metadata.namespace + "/" + .metadata.name'
     }
@@ -126,11 +142,11 @@ converge() {
       deadline=$((SECONDS + budget))
       while [[ -n "$(failed_roles)" ]] && (( SECONDS < deadline )); do sleep 3; done
       [[ -z "$(failed_roles)" ]] \
-        || note_unresolved "CNPG roles still failing on $(failed_roles | xargs): kubectl get cluster -A -o yaml | yq '.items[].status.managedRolesStatus'"
+        || note_unresolved "CNPG roles still failing on $(failed_roles | xargs): kubectl -n <ns> get cluster <name> -o yaml"
     fi
     [[ -z "$clusters" ]] && echo "every role reconciled"
     if kubectl get crd databases.postgresql.cnpg.io >/dev/null 2>&1; then
-      unapplied() { kubectl get database -A -o json | yq -p json '.items[] | select(.status.applied != true) | .metadata.namespace + "/" + .metadata.name'; }
+      unapplied() { kubectl get database -A -o json | owned_items | yq -p json '.[] | select(.status.applied != true) | .metadata.namespace + "/" + .metadata.name'; }
       local dbs
       dbs="$(unapplied)"
       for d in $dbs; do
@@ -141,7 +157,7 @@ converge() {
         deadline=$((SECONDS + budget))
         while [[ -n "$(unapplied)" ]] && (( SECONDS < deadline )); do sleep 3; done
         [[ -z "$(unapplied)" ]] \
-          || note_unresolved "CNPG databases not applied: $(unapplied | xargs) (kubectl get database -A)"
+          || note_unresolved "CNPG databases not applied: $(unapplied | xargs) (kubectl -n <ns> get database <name> -o yaml)"
       fi
     fi
   fi
@@ -196,6 +212,7 @@ trap 'rm -f "$rendered"' EXIT
 helm template oan config -f "$settings" > "$rendered" || die "config/$environment does not render (see above)"
 # "namespace/release" per Application: the pods converge may restart.
 app_releases="$(yq 'select(.kind == "Application") | .spec.destination.namespace + "/" + (.spec.source.helm.releaseName // .metadata.name)' "$rendered" | grep -v '^---' || true)"
+app_names="$(yq 'select(.kind == "Application") | .metadata.name' "$rendered" | grep -v '^---' | xargs || true)"
 
 if [[ "$dry_run" == true ]]; then
   yq 'select(.kind == "Application") | .metadata.annotations["argocd.argoproj.io/sync-wave"] + "  " + .metadata.name' "$rendered" \

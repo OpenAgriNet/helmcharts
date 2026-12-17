@@ -5,6 +5,8 @@
 #   2. converge restarts only this environment's pod that reads the mirrored
 #      Secret; two unrelated failing pods in the same namespace are untouched,
 #      and unresolved mirrors/databases are listed with exit 1
+#   3. another environment's failing CNPG Cluster and Database are neither
+#      annotated nor reported, and alone they do not fail the run
 #
 #   ./scripts/test-deploy.sh      (needs bash, helm and yq)
 set -euo pipefail
@@ -57,9 +59,31 @@ J
   ;;
   "get ns -o jsonpath"*) echo "app openbao argocd" ;;
   "-n app get secret app-env") exit 0 ;;
-  "get cluster -A -o json") echo '{"items":[]}' ;;
-  "get database -A -o json") echo '{"items":[{"metadata":{"namespace":"app","name":"appdb"},"status":{"applied":false}}]}' ;;
-  "get pods -n app -o json") cat <<'J'
+  # Another environment's Cluster and Database (other-env) are always failing;
+  # ours (app, instance label "app") fail unless SCENARIO=clean.
+  "get cluster -A -o json")
+    ours_roles='{"cannotReconcile":{"app":["password missing"]}}'
+    [[ "${SCENARIO:-}" == clean ]] && ours_roles='{}'
+    cat <<J
+{"items":[
+ {"metadata":{"namespace":"app","name":"appdb","labels":{"app.kubernetes.io/instance":"app"}},"status":{"managedRolesStatus":$ours_roles}},
+ {"metadata":{"namespace":"other-env","name":"otherdb","labels":{"app.kubernetes.io/instance":"other"}},"status":{"managedRolesStatus":{"cannotReconcile":{"x":["boom"]}}}}
+]}
+J
+  ;;
+  "get database -A -o json")
+    ours_applied=false
+    [[ "${SCENARIO:-}" == clean ]] && ours_applied=true
+    cat <<J
+{"items":[
+ {"metadata":{"namespace":"app","name":"appdb","annotations":{"argocd.argoproj.io/tracking-id":"app:postgresql.cnpg.io/Database:app/appdb"}},"status":{"applied":$ours_applied}},
+ {"metadata":{"namespace":"other-env","name":"otherdb","annotations":{"argocd.argoproj.io/tracking-id":"other:postgresql.cnpg.io/Database:other-env/otherdb"}},"status":{"applied":false}}
+]}
+J
+  ;;
+  "get pods -n app -o json")
+    [[ "${SCENARIO:-}" == clean ]] && { echo '{"items":[]}'; exit 0; }
+    cat <<'J'
 {"items":[
  {"metadata":{"name":"ours-stuck","labels":{"app.kubernetes.io/instance":"app"},"ownerReferences":[{"kind":"ReplicaSet"}]},
   "spec":{"containers":[{"envFrom":[{"secretRef":{"name":"app-env"}}]}]},
@@ -82,6 +106,7 @@ EOF
 chmod +x "$work/bin/kubectl"
 
 run() {
+  export SCENARIO="${SCENARIO:-}"
   : >"$KUBECTL_LOG"
   set +e
   PATH="$work/bin:$PATH" "$work/repo/scripts/deploy.sh" -e test -y --skip-seed --timeout 1 >"$work/out" 2>&1
@@ -111,9 +136,20 @@ for pod in unrelated-crash unrelated-pull foreign-reader; do
 done
 if (( status == 1 )); then pass "exits 1 when not converged"; else fail "expected exit 1, got $status"; fi
 if sed -n '/NOT CONVERGED/,$p' "$work/out" | grep -q "app/appdb" && sed -n '/NOT CONVERGED/,$p' "$work/out" | grep -q "foreign-reader"; then
-  pass "final status lists the unapplied database and the pod left for an operator"
+  pass "final status lists our failing roles/database and the pod left for an operator"
 else
   fail "final status incomplete"; cat "$work/out"
 fi
+if grep -q "annotate cluster appdb" "$KUBECTL_LOG" && grep -q "annotate database appdb" "$KUBECTL_LOG"; then
+  pass "re-reconciles our Cluster and Database"
+else
+  fail "our Cluster/Database were not re-reconciled"
+fi
+if grep -q "otherdb" "$KUBECTL_LOG" "$work/out"; then fail "another environment's Cluster/Database was touched or reported"; else pass "another environment's Cluster/Database untouched and unreported"; fi
+
+# 3. only another environment's CNPG resources are failing
+SCENARIO=clean run
+if (( status == 0 )); then pass "clean run exits 0 despite another environment's failures"; else fail "clean run exited $status"; cat "$work/out"; fi
+if grep -Eq "annotate (cluster|database)" "$KUBECTL_LOG"; then fail "clean run nudged a Cluster or Database"; grep annotate "$KUBECTL_LOG"; else pass "clean run nudges no Cluster or Database"; fi
 
 exit "$failed"
