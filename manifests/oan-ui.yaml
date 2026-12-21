@@ -87,10 +87,11 @@ metadata:
     cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
   ingressClassName: kong
-    #  tls:
-    #- hosts:
-    #    - oan.15.252.120.61.sslip.io
-    #  secretName: oan-tls
+  # The rule stays host-less so /api routes to the API; TLS still needs the host for the certificate.
+  tls:
+    - hosts:
+        - oan.15.252.120.61.sslip.io
+      secretName: oan-tls
   rules:
     - host: ""
       http:

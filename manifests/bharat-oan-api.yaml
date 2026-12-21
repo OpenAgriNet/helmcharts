@@ -38,7 +38,7 @@ spec:
     spec:
       containers:
         - name: bharat-oan-api
-          image: ghcr.io/openagrinet/bharat-oan-api:bv-migration-rc5
+          image: ghcr.io/openagrinet/bharat-oan-api:bv-migration-rc7
           # Previous tag: bv-dev-rc4 (revert by setting it back and re-applying).
           imagePullPolicy: Always
           ports:
