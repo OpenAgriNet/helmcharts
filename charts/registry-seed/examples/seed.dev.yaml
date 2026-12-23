@@ -114,7 +114,7 @@ bindings:
     method: GET
     mappingUrl: https://raw.githubusercontent.com/OpenAgriNet/helmcharts/release-0.0.1/quick-start/config/mappings/agmarknet/mandi-price.select.yaml
   - participantId: bharat-vistaar
-    capability: openagrinet:KnowledgeAdvisory
+    capability: openagrinet:KnowledgeResource
     # No default in setup.py either - it comes from VISTAAR_PATH in .env.
     path: <vistaar path>
     method: POST
@@ -141,9 +141,9 @@ schemas:
   - capability: openagrinet:MandiPrice
     name: Mandi Price
     version: v0.1
-  - capability: openagrinet:KnowledgeAdvisory
-    name: Knowledge Advisory
-    version: v0.1
+  - capability: openagrinet:KnowledgeResource
+    name: Knowledge Resource
+    version: v0.2
   - capability: openagrinet:AgricultureFacility
     name: Agriculture Facility
     version: v0.1
