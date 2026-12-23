@@ -1,0 +1,49 @@
+# Enable one Application at a time after preparing its namespace and Secrets.
+applications:
+  bv-dhi-cnpg-operator:
+    enabled: false
+    repository: dhi.io
+    chart: cloudnative-pg-chart
+    localPath: charts/cloudnative-pg
+    version: "0.29.0"
+    namespace: cnpg-system
+    values:
+      imagePullSecrets: [{name: dhi-pull-secret}]
+      crds: {create: true}
+  bv-shared-postgresql:
+    values:
+      imageCatalog:
+        images:
+          - major: 18
+            image: dhi.io/pgvector@sha256:643ff3ef3f87fc187dddba6760ea57daab4c4e5336073ed048cb68a00d2782be
+      cluster:
+        imagePullSecrets: [{name: dhi-pull-secret}]
+  bv-dhi-redis:
+    enabled: false
+    repository: dhi.io
+    chart: redis-chart
+    localPath: charts/dhi-redis
+    version: "23.0.7"
+    namespace: bv-migration-redis
+    values:
+      fullnameOverride: bv-redis
+      global:
+        imagePullSecrets: [dhi-pull-secret]
+      architecture: standalone
+      auth:
+        enabled: true
+        existingSecret: bv-rehearsal-redis
+        existingSecretPasswordKey: password
+      master:
+        persistence:
+          storageClass: gp3
+          size: 8Gi
+      metrics: {enabled: false}
+  bv-photon:
+    values:
+      image:
+        digest: sha256:2ff96da7a1ae961a666385915dea7f85fd67222ce6505c5c49ab7298e0fcec7b
+        pullSecrets: [dhi-pull-secret]
+      index:
+        image:
+          digest: sha256:a8f33a59eb50691e2c7cafb882b9ab8b7b0337c77efbee0ead459c0a2809539d

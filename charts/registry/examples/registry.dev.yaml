@@ -21,15 +21,15 @@ image:
 # registry owns `registry` and Keycloak owns `keycloak`, so neither needs
 # superuser rights.
 database:
-  # FQDN: the CNPG Cluster runs in its own `postgres` namespace, so the bare
-  # service name does not resolve from here.
-  host: postgres-rw.postgres.svc.cluster.local
+  # FQDN: the unified CNPG Cluster runs in its own `postgresql` namespace, so the
+  # bare service name does not resolve from here.
+  host: postgresql-rw.postgresql.svc.cluster.local
   port: 5432
   name: registry
   user: registry
-  # The Secret the cluster's bootstrap owner was created from.
+  # The Secret the cluster's `registry` role is reconciled from.
   passwordSecret:
-    name: registry-db
+    name: postgresql-registry
     key: password
 
 keycloak:

@@ -1,0 +1,145 @@
+__PROVIDER_CONFIG__ Grievance
+              # No OTP and no envelope, but not credential-free: the call
+              # carries a token exchanged at PMFBY's own login, held until the
+              # login reply's validTo and sent bare in Authorization. Ported
+              # from charts/adapter-service/config/single-adapter/
+              # network-adapter-config.yaml, which is the deployed source.
+              __PARTICIPANT_ID__:
+                authScheme: tokenHeader
+                tokenUrl: "__PMFBY_TOKEN_URL__"
+                tokenUserField: appAccessUID
+                tokenUserEnv: PMFBY_ACCESS_UID
+                tokenSecretField: appAccessPWD
+                tokenSecretEnv: PMFBY_ACCESS_PWD
+                tokenResponseField: responseDynamic.token.Token
+                tokenExpiryField: responseDynamic.token.validTo
+                headerName: Authorization
+              # The insurance reads are the farmer's, not the service's. The
+              # OTP answered on confirm buys a session; policy and claim both
+              # spend it. Held in the cache against the transaction, never
+              # returned on the wire.
+              #
+              # What is held is the fact of verification, not the farmerID.
+              # This block used to wait for data.farmerID, which verifyMobile
+              # never sends -- it answers {"status":true,"data":
+              # {"verified":true}} -- so no session was ever captured and both
+              # reads were refused before PMFBY was dialled. v1 keeps the same
+              # shape: pmfbyVerifiedTransactions is a SET of verified
+              # transaction ids, and the farmerID is fetched per read by
+              # getFarmerId rather than stored. See
+              # bharat-provider-backend/docs/PMFBY_FLOW.md.
+              #
+              # The reads still need that farmerID, and nothing here supplies
+              # it yet: it comes from farmerMobileExists, which is not wired
+              # and answers 504 on dev. So this gate is correct and the reads
+              # remain blocked. See migration-plan/pmfby/plan.md item 7.
+              "__PARTICIPANT_ID__|openagrinet:SchemeApplication":
+                # PMFBY runs two logins, and this capability is on the other
+                # one. The provider-level profile above is FGMS, which is
+                # right for /krphapi/FGMS/* and wrong for every NIC endpoint
+                # this binding calls: NIC wants the login at
+                # /api/v2/external/service/login, the token in a header named
+                # token rather than Authorization, and the OTP password beside
+                # it. Sent as FGMS, NIC answers 403 "unauthorised request".
+                # Observed against the provider, 2026-12-02.
+                # See docs/adr/0006-a-binding-may-carry-its-own-credential.md
+                authScheme: tokenHeader
+                tokenUrl: "__PMFBY_NIC_TOKEN_URL__"
+                # The fixed part of the login, as JSON rather than
+                # tokenExtraFields, because otp is a NUMBER: sent as the string
+                # "123456" PMFBY answers 200 with no token in it, which would
+                # read as the provider being down rather than as a bad login.
+                tokenRequestBody: '{"deviceType":"web","otp":123456}'
+                tokenUserField: mobile
+                tokenUserEnv: PMFBY_MOBILE
+                tokenSecretField: password
+                tokenSecretEnv: PMFBY_PASSWORD
+                tokenResponseField: data.token
+                # The login states no lifetime, so this is the whole of it.
+                tokenTtl: 1h
+                headerName: token
+                # Beside the token, not instead of it: NIC checks both.
+                extraHeaderName: password
+                extraHeaderValueEnv: PMFBY_OTP_PASSWORD
+                sessionKeyAt: "context.transactionId,context.transaction_id"
+                sessionCaptureOn: confirm
+                sessionSendOn: "status,select"
+                # The fact of verification, not a farmerID. This waited for
+                # data.farmerID, which verifyMobile never sends, so no session
+                # was ever captured and both reads were refused before PMFBY
+                # was dialled. The reads do not take their farmerID from here
+                # anyway -- it travels in the query string from
+                # commitmentAttributes, and this header is a gate PMFBY
+                # ignores. v1 keeps the same shape: a set of verified
+                # transactions, with the farmerID fetched per read. See
+                # bharat-provider-backend/docs/PMFBY_FLOW.md.
+                sessionTokenField: data.verified
+                # PMFBY states no lifetime on verifyMobile, so this is the
+                # whole of it, less the slack that keeps a session from being
+                # spent in the second it expires.
+                sessionTtl: 15m
+                sessionTtlMargin: 60s
+                # The session was bought for one mobile number. Without this a
+                # transaction id is enough to read another farmer's policies.
+                sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobile"
+                sessionHeader: X-PMFBY-Farmer-Session
+                sessionPrefix: ""
+                # Production verifyMobile answers only {"verified": true} with no
+                # farmerID, so the reads cannot get it from confirm. This GET runs
+                # after a verified OTP, resolves the mobile to the 36-char farmerID
+                # via farmerMobileExists, and injects it under _farmer for
+                # confirm.yaml to read. authToken is a query parameter, a third
+                # auth style on this provider. See migration-plan/pmfby/plan.md
+                # item 7 and beckn-onix c7be8310.
+                followUpActions: confirm
+                followUpPath: /api/v1/services/services/farmerMobileExists
+                followUpField: _farmer
+                followUpMethod: GET
+                followUpQuery: "mobile=message.contract.commitments[0].commitmentAttributes.mobile,authToken=env:PMFBY_AUTH_TOKEN"
+                followUpWhen: "data.verified=true"
+                followUpTimeoutMs: "20000"
+              # The grievance filing is the farmer's too. The OTP answered on
+              # confirm buys a session; support spends it. Same NIC endpoints
+              # and the same farmerID as the insurance binding above, held in
+              # its own entry because a session belongs to one capability.
+              #
+              # Unlike insurance, nothing downstream wants the value --
+              # AddKRPHNCIPGrievenceSupportTicket takes no farmer id. It is
+              # sent anyway, in a header PMFBY ignores, because sending it is
+              # how the adapter is asked to REQUIRE it: a support call that
+              # answered no OTP, or answered one for another number, is then
+              # refused here rather than by a check in the tool.
+              "__PARTICIPANT_ID__|openagrinet:Grievance":
+                # This capability spans both of PMFBY's systems. The OTP that
+                # opens a grievance is NIC's and is answered on the insurance
+                # binding's login; the grievance itself is filed and read on
+                # FGMS, which is the provider profile above. Without this the
+                # OTP calls go out as FGMS and PMFBY answers 403, so a farmer
+                # can read a ticket they already hold but can never file one.
+                # Only the credential is borrowed -- the host stays PMFBY's.
+                credentialFrom: "init=__PARTICIPANT_ID__|openagrinet:SchemeApplication,confirm=__PARTICIPANT_ID__|openagrinet:SchemeApplication"
+                sessionKeyAt: "context.transactionId,context.transaction_id"
+                sessionCaptureOn: confirm
+                sessionSendOn: support
+                # verifyMobile answers {"status":true,"data":{"verified":true}}
+                # and no farmer id, so reading data.farmerID captured nothing
+                # and every filing was refused for want of a session. The
+                # filing call never wanted the id anyway -- what the gate is
+                # for is proving an OTP was answered, and data.verified is
+                # exactly that. Bound to the mobile below, so a session bought
+                # for one farmer cannot file for another.
+                sessionTokenField: data.verified
+                # PMFBY states no lifetime on verifyMobile. An hour, as KHC
+                # has it: long enough for a farmer to describe a problem,
+                # short enough that an abandoned verification does not stay
+                # spendable all day.
+                sessionTtl: 1h
+                sessionTtlMargin: 60s
+                # The session was bought for one mobile number. Two paths
+                # because the two calls are two of PMFBY's own endpoints and it
+                # names the field differently on each: mobile on the
+                # verifyMobile a contract carries, and requestorMobileNo on the
+                # filing a channel carries.
+                sessionBindAt: "message.contract.commitments[].commitmentAttributes.mobile,message.support.channels[].requestorMobileNo"
+                sessionHeader: X-PMFBY-Farmer-Session
+                sessionPrefix: ""

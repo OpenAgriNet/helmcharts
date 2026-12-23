@@ -37,7 +37,7 @@ database:
   # host, port, database and user, so none of those are set here - a second copy
   # would be one more thing to keep true.
   urlSecret:
-    name: discovery-db
+    name: postgresql-discovery
     key: uri
 
   # Dev migrates on boot. Keep replicaCount at 1 while this is true: the

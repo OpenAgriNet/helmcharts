@@ -1,3 +1,12 @@
+{{- $downloader := .Values.index.downloader | default "wget" }}
+{{- if not (has $downloader (list "wget" "python")) }}
+{{- fail "index.downloader must be wget or python" }}
+{{- end }}
+{{- range list .Values.photon.jarSha256 .Values.photon.indexSha256 }}
+{{- if and . (not (regexMatch "^[a-fA-F0-9]{64}$" .)) }}
+{{- fail "Photon artifact checksums must be SHA-256 hex strings" }}
+{{- end }}
+{{- end }}
 {{- if gt (.Values.replicaCount | int) 1 }}
 {{- fail (printf "%s: replicaCount is %d, but every replica would mount the same ReadWriteOnce volume. Run one." .Chart.Name (.Values.replicaCount | int)) }}
 {{- end }}
@@ -60,27 +69,55 @@ spec:
               value: {{ include "photon.jarUrl" . | quote }}
             - name: PHOTON_DB_URL
               value: {{ .Values.photon.indexUrl | quote }}
+            - name: PHOTON_JAR_SHA256
+              value: {{ .Values.photon.jarSha256 | default "" | lower | quote }}
+            - name: PHOTON_DB_SHA256
+              value: {{ .Values.photon.indexSha256 | default "" | lower | quote }}
           command:
+            {{- if eq $downloader "python" }}
+            - python3
+            - -c
+            - |
+              {{- .Files.Get "files/fetch-artifacts.py" | nindent 14 }}
+            {{- else }}
             - sh
             - -c
             - |
-              set -eo pipefail
-              if [ -f "$PHOTON_JAR" ]; then
+              set -eu
+              download() {
+                wget -q -O - "$1"
+              }
+              check_digest() {
+                [ -z "$1" ] || printf '%s  %s\n' "$1" "$2" | sha256sum -c - >/dev/null
+              }
+
+              if [ -f "$PHOTON_JAR" ] && check_digest "$PHOTON_JAR_SHA256" "$PHOTON_JAR"; then
                 echo "photon: $PHOTON_JAR is already here"
               else
                 echo "photon: downloading $PHOTON_JAR"
-                wget -q -O "$PHOTON_JAR.part" "$PHOTON_JAR_URL"
+                download "$PHOTON_JAR_URL" > "$PHOTON_JAR.part"
+                check_digest "$PHOTON_JAR_SHA256" "$PHOTON_JAR.part"
                 mv "$PHOTON_JAR.part" "$PHOTON_JAR"
               fi
-              if [ "$(cat .index-ready 2>/dev/null || true)" = "$PHOTON_DB_URL" ]; then
+
+              index_stamp="$PHOTON_DB_URL"
+              if [ -n "$PHOTON_DB_SHA256" ]; then
+                index_stamp="$index_stamp $PHOTON_DB_SHA256"
+              fi
+              if [ "$(cat .index-ready 2>/dev/null || true)" = "$index_stamp" ]; then
                 echo "photon: the place index is already here"
               else
                 echo "photon: downloading the place index, this takes a while the first time"
+                download "$PHOTON_DB_URL" > .index-download.tar.bz2
+                check_digest "$PHOTON_DB_SHA256" .index-download.tar.bz2
                 rm -rf photon_data .index-ready
-                wget -q -O - "$PHOTON_DB_URL" | bunzip2 -c | tar xf -
-                printf %s "$PHOTON_DB_URL" > .index-ready
+                tar -xjf .index-download.tar.bz2
+                test -d photon_data
+                rm .index-download.tar.bz2
+                printf %s "$index_stamp" > .index-ready
                 echo "photon: the place index is ready"
               fi
+            {{- end }}
           resources:
             {{- toYaml .Values.index.resources | nindent 12 }}
           volumeMounts:

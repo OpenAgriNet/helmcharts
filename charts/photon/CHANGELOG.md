@@ -5,6 +5,13 @@ All notable changes to the `photon` chart are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-11-27
+
+### Added
+
+- Allow a Python-based index downloader and digest-pinned init image.
+- Verify artifact SHA-256 checksums when provided and check the archive download before replacing the index.
+
 ## [0.1.0] - 2026-11-04
 
 ### Added

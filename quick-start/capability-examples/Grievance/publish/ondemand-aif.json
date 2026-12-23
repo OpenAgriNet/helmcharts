@@ -1,0 +1,110 @@
+{
+  "context": {
+    "domain": "agriculture",
+    "action": "catalog/publish",
+    "version": "2.0.0",
+    "transactionId": "a1f00000-0000-4000-8000-000000000001",
+    "messageId": "a1f00000-0000-4000-8000-000000000002",
+    "timestamp": "2026-11-23T09:30:00Z",
+    "networkId": "oan.dev",
+    "senderId": "oan.dev",
+    "receiverId": "oan.dev"
+  },
+  "message": {
+    "catalogs": [
+      {
+        "id": "cat-aif",
+        "bppId": "oan.dev",
+        "bppUri": "https://oan.dev",
+        "descriptor": {
+          "code": "AIF",
+          "name": "Agriculture Infrastructure Fund"
+        },
+        "provider": {
+          "id": "aif",
+          "descriptor": {
+            "code": "AIF",
+            "name": "Agriculture Infrastructure Fund"
+          }
+        },
+        "isActive": true,
+        "resources": [
+          {
+            "id": "res-aif-loan-status",
+            "descriptor": {
+              "code": "aif-loan-status",
+              "name": "AIF loan application status",
+              "shortDesc": "Verify an AIF beneficiary by OTP, then read one loan application's status."
+            },
+            "resourceAttributes": {
+              "@context": "https://openagrinet.github.io/network-specs/schema/SchemeApplication/v0.2/context.jsonld",
+              "@type": "openagrinet:SchemeApplication",
+              "informationMode": "OnDemand",
+              "scheme": {
+                "code": "AIF",
+                "name": "Agriculture Infrastructure Fund"
+              },
+              "challenge": {
+                "methods": [
+                  {
+                    "method": "OTP",
+                    "channel": "SMS",
+                    "length": 6,
+                    "valueType": "NUMERIC"
+                  }
+                ]
+              },
+              "actions": [
+                {
+                  "action": "init",
+                  "description": "Start beneficiary verification, then answer the OTP AIF sends to the registered mobile. Both steps post to this operation; the body tells them apart.",
+                  "operationRef": "https://openagrinet.github.io/network-specs/api/external/aif/loan/v0.2/openapi.yaml#/paths/~1validate_beneficiaries~1/post"
+                },
+                {
+                  "action": "status",
+                  "description": "Read one loan application's status. Requires the session a verified beneficiary holds.",
+                  "operationRef": "https://openagrinet.github.io/network-specs/api/external/aif/loan/v0.2/openapi.yaml#/paths/~1Status/get"
+                }
+              ]
+            }
+          },
+          {
+            "id": "res-aif-tickets",
+            "descriptor": {
+              "code": "aif-support-tickets",
+              "name": "AIF support tickets",
+              "shortDesc": "Read the support tickets raised by a verified AIF beneficiary."
+            },
+            "resourceAttributes": {
+              "@context": "https://openagrinet.github.io/network-specs/schema/Grievance/v0.2/context.jsonld",
+              "@type": "openagrinet:Grievance",
+              "informationMode": "OnDemand",
+              "scheme": {
+                "code": "AIF",
+                "name": "Agriculture Infrastructure Fund"
+              },
+              "actions": [
+                {
+                  "action": "status",
+                  "description": "Read the beneficiary's support tickets. Requires the session a verified beneficiary holds. AIF has no filing call, so this capability answers status and nothing else.",
+                  "operationRef": "https://openagrinet.github.io/network-specs/api/external/aif/tickets/v0.2/openapi.yaml#/paths/~1support-tickets/get"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "publishDirectives": [
+      {
+        "catalogId": "cat-aif",
+        "catalogType": "REGULAR",
+        "updateMode": "MERGE",
+        "visibleTo": [
+          "oan.dev",
+          "net-b.oan.dev"
+        ]
+      }
+    ]
+  }
+}

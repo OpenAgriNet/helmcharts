@@ -38,8 +38,8 @@ image:
 replicaCount: 2
 
 database:
-  # FQDN: the CNPG Cluster runs in its own `postgres` namespace.
-  host: postgres-rw.postgres.svc.cluster.local
+  # FQDN: the unified CNPG Cluster runs in its own `postgresql` namespace.
+  host: postgresql-rw.postgresql.svc.cluster.local
   port: 5432
   name: registry
   # Production connects as the database OWNER, not the superuser. This is the
@@ -47,7 +47,7 @@ database:
   # database. Requires the cluster's bootstrap owner to be `registry`.
   user: registry
   passwordSecret:
-    name: registry-db
+    name: postgresql-registry
     key: password
 
 keycloak:

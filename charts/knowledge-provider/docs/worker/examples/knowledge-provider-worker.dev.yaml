@@ -1,0 +1,28 @@
+# Example: knowledge-provider-worker, dev environment.
+#
+# Map these values under `worker` in the Knowledge Provider release.
+#
+# Install alongside knowledge-provider-api - see that chart's README for the
+# full install order.
+
+image:
+  registry: ghcr.io
+  repository: openagrinet/knowledge-provider
+  tag: "latest"
+  pullSecrets:
+    - ghcr-pull-secret
+
+envConfig:
+  LOG_LEVEL: "debug"
+  OCR_PROVIDER: "mock"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 1Gi
+  limits:
+    cpu: 500m
+    memory: 4Gi
+
+commonLabels:
+  oan.in/environment: dev

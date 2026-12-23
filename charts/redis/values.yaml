@@ -1,182 +1,483 @@
-# ============================================================================
-# redis - default values
-#
-# One Redis pod holding the decision-support-system's form-session state
-# (DSS ADR-0022). In memory only: a password is required, nothing is saved to
-# disk (no RDB, no AOF, no volume), and a restart comes back EMPTY - every
-# open form flow is lost and the farmer is asked to start again, which the ADR
-# accepts. Not HA, not a cluster, not exposed outside the cluster.
-#
-# Runs the same command as the DSS docker-compose.yml `redis` service, plus a
-# memory ceiling.
-#
-# Minimum you must set:
-#   - auth.existingSecret (the render fails without it)
-# ============================================================================
+## Default values for Redis deployment
 
+## Redis docker image
 image:
-  registry: docker.io
-  repository: redis
-  # Empty falls back to Chart.appVersion ("8.10-alpine"). Redis 8 because it can
-  # be used under AGPLv3, an open-source licence; 7.4 is RSALv2/SSPLv1 only.
-  tag: ""
-  digest: ""
+  registry: "docker.io"
+  repository: "redis"
   pullPolicy: IfNotPresent
-  pullSecrets: []
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
 
+## Pull secrets and name override options
+imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
+## Additional labels for Deployment or StatefulSet
+customLabels: {}
+
+## Additional annotations for Deployment or StatefulSet
+customAnnotations: {}
+
+## Optional service account
 serviceAccount:
-  enabled: true
+  # Specifies whether a service account should be created
+  create: false
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
   name: ""
-  annotations: {}
-  # Redis never talks to the Kubernetes API.
-  automountServiceAccountToken: false
 
-service:
-  port: 6379
-  targetPort: 6379
-  annotations: {}
+## Additional pod annotations
+podAnnotations: {}
 
-# ---------------------------------------------------------------------------
-# The password. This chart renders no Secret: it reads REDIS_PASSWORD from an
-# existing one. There is no way to switch auth off - an empty existingSecret
-# fails the render.
-#
-# The DSS puts the password into DSS_REDIS_URL as it is, so keep it to
-# letters, digits, `-` and `_` (the same rule as DSS's docker-compose.yml).
-# ---------------------------------------------------------------------------
-auth:
-  existingSecret: ""
-  passwordKey: password
+## Additional pod labels
+podLabels: {}
 
-# ---------------------------------------------------------------------------
-# Memory ceiling. Without one, Redis grows until the container's memory limit
-# kills it - and a killed Redis restarts empty, losing every open flow rather
-# than the few oldest. Keep it well under resources.limits.memory: Redis's own
-# overhead and fragmentation sit on top of the data.
-# ---------------------------------------------------------------------------
-maxmemory: 100mb
+## Pod management policy
+podManagementPolicy: OrderedReady
 
-# What to drop once maxmemory is reached. Every key the DSS writes - session
-# state and lock - carries a TTL (180 s, and the lock's lease), so in practice
-# allkeys-lru and volatile-lru evict the same keys. allkeys-lru is chosen
-# because it also covers a key written without a TTL by mistake: under
-# volatile-* such a key can never be evicted and, once memory fills, every
-# write fails with OOM; under noeviction every form turn would fail outright.
-# Evicting a session costs one farmer a restarted flow, and evicting a lock at
-# worst lets two turns overlap once - both outcomes ADR-0022 already accepts.
-maxmemoryPolicy: allkeys-lru
+## Pod update strategy
+updateStrategyType: RollingUpdate
 
-# Resource requests and limits. REQUIRED - the render fails if this is empty.
-# The memory limit leaves headroom over maxmemory (see above).
-resources:
-  limits:
-    cpu: 250m
-    memory: 256Mi
-  requests:
-    cpu: 50m
-    memory: 128Mi
-
-# Probes run redis-cli inside the container, as DSS's compose healthcheck does.
-# It authenticates from REDISCLI_AUTH, which the chart sets from the same
-# Secret, so the password is never on a command line.
-# `grep -q PONG` matters: redis-cli can exit 0 on an error reply such as
-# NOAUTH, so the exit code alone would pass a Redis rejecting the password.
-# common.probeSpec allows exactly one handler - to swap `exec` for another,
-# null this one out (`--set livenessProbe.exec=null`).
-livenessProbe:
-  enabled: true
-  exec:
-    command:
-      - sh
-      - -c
-      - redis-cli ping | grep -q PONG
-  initialDelaySeconds: 10
-  periodSeconds: 10
-  timeoutSeconds: 5
-  # Six misses (a minute) before a restart, not three: a restart empties the
-  # store, and a CPU-throttled fork of sh + redis-cli can miss a probe while
-  # Redis itself is fine. Readiness stays quick.
-  failureThreshold: 6
-
-readinessProbe:
-  enabled: true
-  exec:
-    command:
-      - sh
-      - -c
-      - redis-cli ping | grep -q PONG
-  initialDelaySeconds: 5
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 3
-
-# Redis starts in well under a second with nothing to load from disk.
-startupProbe:
-  enabled: false
-  exec:
-    command:
-      - sh
-      - -c
-      - redis-cli ping | grep -q PONG
-  periodSeconds: 5
-  timeoutSeconds: 5
-  failureThreshold: 30
-
-# On by default: the image's own `redis` user. In the alpine image that is
-# uid 999, gid 1000 (the Debian-based image uses 999/999; either works, as
-# Redis writes nothing to disk here). No fsGroup - there is no volume.
+## Pod security options
 podSecurityContext:
-  enabled: true
-  runAsUser: 999
-  runAsGroup: 1000
-  runAsNonRoot: true
-  seccompProfile:
-    type: RuntimeDefault
+  fsGroup: 999
+  supplementalGroups:
+    - 999
 
-# Read-only root filesystem enforces "nothing saved to disk" rather than just
-# configuring it: with --save "" and --appendonly no Redis has nothing to
-# write, so a write attempt is a misconfiguration and should fail loudly.
+## Default security options to run Redis as non-root, read only container without privilege escalation
 securityContext:
-  enabled: true
   allowPrivilegeEscalation: false
+  privileged: false
   readOnlyRootFilesystem: true
   runAsNonRoot: true
   runAsUser: 999
+  runAsGroup: 999
   capabilities:
     drop:
       - ALL
 
-# ---------------------------------------------------------------------------
-# Who may connect. On by default: there is no TLS, so this and the password
-# are what keep other pods away from form values. `from` is a list of
-# NetworkPolicy peers; the default is the DSS's pods in this release's
-# namespace. Only ingress is restricted, and only on the Redis port.
-#
-# Needs a CNI that enforces NetworkPolicy (on EKS, the VPC CNI with network
-# policy turned on); without one it is accepted and does nothing. The probes
-# run inside the pod, so they are not affected.
-# ---------------------------------------------------------------------------
-networkPolicy:
-  enabled: true
-  from:
-    - podSelector:
-        matchLabels:
-          app.kubernetes.io/name: decision-support-system
+## Prometheus metrics and service monitor configuration
+metrics:
+  ## Enable metrics export
+  enabled: false
+  ## Metrics exporter configuration
+  exporter:
+    ## Redis exporter image
+    image:
+      registry: "docker.io"
+      repository: "oliver006/redis_exporter"
+      pullPolicy: IfNotPresent
+      tag: "v1.84.0"
+    ## Default security options to run Exporter as non-root, read only container without privilege escalation
+    securityContext:
+      allowPrivilegeEscalation: false
+      privileged: false
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      capabilities:
+        drop:
+          - ALL
+    ## Resource limits and requests
+    resources: {}
+      # limits:
+      #   cpu: 100m
+      #   memory: 128Mi
+      # requests:
+      #   cpu: 100m
+      #   memory: 128Mi
 
-# Scheduling
+    ## Custom startup probe (overwrites default startup probe)
+    customStartupProbe: {}
+
+    ## Default startup probe
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 5
+      successThreshold: 1
+      periodSeconds: 10
+
+    ## Custom liveness probe (overwrites default liveness probe)
+    customLivenessProbe: {}
+
+    ## Default liveness probe
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 15
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+      periodSeconds: 10
+
+    ## Custom readiness probe (overwrites default readiness probe)
+    customReadinessProbe: {}
+
+    ## Default readiness probe
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 15
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+      periodSeconds: 10
+
+    ## Arguments for the container entrypoint process (exporter only)
+    args: []
+    ## Additional environment variables (exporter only)
+    env: []
+    ## A list of existing secrets that will be mounted into the exporter container as environment variables (see: https://github.com/oliver006/redis_exporter#command-line-flags)
+    extraExporterEnvSecrets: []
+    ## A list of additional existing secrets that will be mounted into the exporter container
+    ## The mounted files of the secrets can be used for custom configuration options (see: https://github.com/oliver006/redis_exporter#command-line-flags)
+    extraExporterSecrets: []
+        ## Name of the existing K8s secret
+    #  - name:
+        ## Mount default mode (0440 if parameter is omitted)
+    #    defaultMode: 0440
+        ## Mount path where the secret should be mounted into the container (f.e. /mysecretfolder)
+    #    mountPath:
+    ## A list of additional existing configMaps that will be mounted into the exporter container
+    extraExporterConfigs: []
+        ## Name of the existing K8s configMap
+    #  - name:
+        ## Mount default mode (0440 if parameter is omitted)
+    #    defaultMode: 0440
+        ## Mount path where the configMap should be mounted into the container (f.e. /mysecretfolder)
+    #    mountPath:
+
+  ## Exporter service configuration
+  service:
+    ## Enable metrics service
+    enabled: true
+    ## Type of service (not available when haMode is enabled)
+    type: ClusterIP
+    ## Redis exporter service port
+    servicePort: 9121
+    ## Redis exporter container port
+    containerPort: 9121
+    ## The node port (only relevant for type LoadBalancer or NodePort - not available when haMode is enabled)
+    nodePort:
+    ## The cluster ip address (only relevant for type LoadBalancer or NodePort)
+    clusterIP:
+    ## The loadbalancer ip address (only relevant for type LoadBalancer - not available when haMode is enabled)
+    loadBalancerIP:
+    ## The list of IP CIDR ranges that are allowed to access the load balancer (only relevent for type LoadBalancer)
+    loadBalancerSourceRanges: []
+    ## Annotations to add to the service
+    annotations: {}
+    ## Labels to add to the service
+    labels: {}
+
+  ## Prometheus service monitor configuration
+  serviceMonitor:
+    ## Enable service monitor
+    enabled: true
+    ## Additional labels for the service monitor object
+    additionalLabels: {}
+    ## Annotations for the service monitor object
+    annotations: {}
+    ## The scrape interval for prometheus
+    # interval:
+    ## The scrape timeout value
+    # scrapeTimeout:
+    ## Extra parameters rendered to the service monitor endpoint
+    extraEndpointParameters: {}
+    ## Extra parameters rendered to the service monitor
+    extraParameters: {}
+    ## Path to metrics
+    path: "/metrics"
+    ## Scheme to use for metrics endpoint
+    scheme: http
+
+## Default redis service port (default Redis server port 6379, defaul Redis sentinel port 26379)
+service:
+  ## Type of service (not available when haMode is enabled)
+  type: ClusterIP
+  ## Redis server port
+  serverPort: 6379
+  ## Redis sentinel mode (only when haMode is enabled)
+  sentinelPort: 26379
+  ## The node port (only relevant for type LoadBalancer or NodePort - not available when haMode is enabled)
+  nodePort:
+  ## The cluster ip address (only relevant for type LoadBalancer or NodePort)
+  clusterIP:
+  ## The loadbalancer ip address (only relevant for type LoadBalancer - not available when haMode is enabled)
+  loadBalancerIP:
+  ## The list of IP CIDR ranges that are allowed to access the load balancer (only relevent for type LoadBalancer)
+  loadBalancerSourceRanges: []
+  ## Annotations to add to the service
+  annotations: {}
+  ## Labels to add to the service
+  labels: {}
+
+## Resources of the default init container
+initResources: {}
+  # limits:
+  #   cpu: 100m
+  #   memory: 128Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+## Resource limits and requests (for Redis)
+resources: {}
+  # limits:
+  #   cpu: 100m
+  #   memory: 128Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+## Resource limits and requests (for Redis Sentinel - only when haMode is enabled)
+sentinelResources: {}
+  # limits:
+  #   cpu: 100m
+  #   memory: 128Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+## Pod priority class name
+priorityClassName: ""
+
+## Pod termination grace period in seconds (uses Kubernetes default of 30 when not set)
+terminationGracePeriodSeconds:
+
+## Lifecycle hooks for the Valkey server container (f.e. a preStop hook to trigger a sentinel failover before shutdown)
+lifecycle: {}
+  # preStop:
+  #   exec:
+  #     command:
+  #       - sh
+  #       - -c
+  #       - <command>
+
+## Lifecycle hooks for the Valkey Sentinel container (only when haMode is enabled)
+sentinelLifecycle: {}
+
+## Additional node selector
 nodeSelector: {}
+
+## Tolerations for pod assignment
 tolerations: []
+
+## Affinity for pod assignment
 affinity: {}
-podLabels: {}
-podAnnotations: {}
 
-# Individual env vars from Secret keys, and raw env entries, passed through
-# common.env. Redis is configured by flags, so neither is normally needed.
-secretEnv: {}
-extraEnv: []
+## Topology spread constraints for pods
+topologySpreadConstraints: {}
 
-commonLabels: {}
-commonAnnotations: {}
+## Maximum number of revisions maintained in revision history
+revisionHistoryLimit:
+
+## Pod disruption budget
+podDisruptionBudget: {}
+  ## Minimum number of pods that must be available after eviction
+  # minAvailable:
+  ## Maximum number of pods that can be unavailable after eviction
+  # maxUnavailable:
+
+## Custom startup probe (overwrites default startup probe)
+customStartupProbe: {}
+
+## Default startup probe
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 30
+  successThreshold: 1
+  periodSeconds: 10
+
+## Custom liveness probe (overwrites default liveness probe)
+customLivenessProbe: {}
+
+## Default liveness probe
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+
+## Custom readiness probe (overwrites default readiness probe)
+customReadinessProbe: {}
+
+## Default readiness probe
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+  periodSeconds: 10
+
+## Additional environment variables (Redis server, Sentinel and Init container)
+env: []
+
+## Extra init containers
+extraInitContainers: []
+
+## A list of existing secrets that will be mounted into the init container as environment variables
+extraInitEnvSecrets: []
+
+## Extra containers for usage as sidecars
+extraContainers: []
+
+## Default Kubernetes cluster domain
+clusterDomain: cluster.local
+
+## Arguments for the container entrypoint process (Redis server)
+args: []
+
+## A list of existing secrets that will be mounted into the redis container as environment variables
+extraRedisEnvSecrets: []
+
+## Additional redis.conf
+redisConfig: |
+
+## An existing secret with files that will be added to the redis.conf
+extraSecretRedisConfigs:
+
+## A list of additional existing secrets that will be mounted into the redis container
+## The mounted files of the secrets can be used for custom configuration options (see: redisConfig, extraSecretRedisConfigs)
+extraRedisSecrets: []
+    ## Name of the existing K8s secret
+#  - name:
+    ## Mount default mode (0440 if parameter is omitted)
+#    defaultMode: 0440
+    ## Mount path where the secret should be mounted into the container (f.e. /mysecretfolder)
+#    mountPath:
+
+## A list of additional existing configMaps that will be mounted into the container
+extraRedisConfigs: []
+    ## Name of the existing K8s configMap
+#  - name:
+    ## Mount default mode (0440 if parameter is omitted)
+#    defaultMode: 0440
+    ## Mount path where the configMap should be mounted into the container (f.e. /mysecretfolder)
+#    mountPath:
+
+## Arguments for the container entrypoint process (Sentinel)
+sentinelArgs: []
+
+## A list of existing secrets that will be mounted into the sentinel container as environment variables
+extraSentinelEnvSecrets: []
+
+## Additional sentinel.conf (only when haMode is enabled)
+sentinelConfig: |
+
+## An existing secret with files that will be added to the sentinel.conf
+extraSecretSentinelConfigs:
+
+## A list of additional existing secrets that will be mounted into the sentinel container
+## The mounted files of the secrets can be used for custom configuration options (see: sentinelConfig, extraSecretSentinelConfigs)
+extraSentinelSecrets: []
+    ## Name of the existing K8s secret
+#  - name:
+    ## Mount default mode (0440 if parameter is omitted)
+#    defaultMode: 0440
+    ## Mount path where the secret should be mounted into the container (f.e. /mysecretfolder)
+#    mountPath:
+
+## A list of additional existing configMaps that will be mounted into the container
+extraSentinelConfigs: []
+    ## Name of the existing K8s configMap
+#  - name:
+    ## Mount default mode (0440 if parameter is omitted)
+#    defaultMode: 0440
+    ## Mount path where the configMap should be mounted into the container (f.e. /mysecretfolder)
+#    mountPath:
+
+## Use Kubernetes Deployment instead of StatefulSet when in Non-HA mode
+useDeploymentWhenNonHA: true
+
+## High availability mode (with master-slave replication and sentinel)
+haMode:
+  ## Enable high availibility deployment mode
+  enabled: false
+  ## Use DNS names instead of Pod IPs to build the cluster
+  useDnsNames: false
+  ## Mandatory redis HA-master group name (default "redisha")
+  masterGroupName: "redisha"
+  ## Number of replicas (minimum should be 3)
+  replicas: 3
+  ## Quorum of sentinels that need to agree that a master node is not available
+  quorum: 2
+  ## Number of milliseconds after the master should be declared as unavailable
+  downAfterMilliseconds: 30000
+  ## Timeout for a failover
+  failoverTimeout: 180000
+  ## Number of parallel reconfigurations
+  parallelSyncs: 1
+  ## Timeout in seconds to detect if Redis master is alive
+  masterAliveTestTimeout: 2
+  ## Assumed wait time in seconds until failover should be finished and before failover will be forced (should be greater than value of downAfterMilliseconds)
+  failoverWait: 35
+  ## Wait time in seconds before restart will be forced after a DNS failure during initialization
+  dnsFailureWait: 15
+  ## Keep old init logs in /data/init.log after a successful initialization (use only for debugging)
+  keepOldLogs: false
+  ## Trigger a sentinel failover in a preStop hook when the master pod shuts down (f.e. during a rolling update),
+  ## so clients don't have to wait for the master to be detected as down (downAfterMilliseconds)
+  ## (is ignored when a custom lifecycle is configured)
+  failoverOnShutdown: true
+  ## Maximum time in seconds the preStop hook waits for the failover to finish
+  ## (terminationGracePeriodSeconds defaults to this value + 30 when not set)
+  failoverOnShutdownTimeout: 20
+
+## Storage parameters
+storage:
+  ##  Set persistentVolumenClaimName to reference an existing PVC
+  persistentVolumeClaimName:
+
+  ## Internal volume name and prefix of a created PVC
+  volumeName: "redis-data"
+
+  ## Alternative set requestedSize to define a size for a dynmaically created PVC
+  requestedSize:
+
+  ## the storage class name
+  className:
+
+  ## Default access mode (ReadWriteOnce)
+  accessModes:
+    - ReadWriteOnce
+
+  ## Keep a created Persistent volume claim when uninstalling the helm chart (only for non-HA mode with option useDeploymentWhenNonHA: true)
+  keepPvc: false
+
+  ## Persistent volume claim retention policy for the StatefulSet (only applies when using StatefulSet)
+  persistentVolumeClaimRetentionPolicy:
+    ## Policy for PVCs when the StatefulSet is deleted (Retain or Delete)
+    whenDeleted:
+    ## Policy for PVCs when the StatefulSet is scaled down (Retain or Delete)
+    whenScaled:
+
+  ## Additional storage annotations
+  annotations: {}
+
+  ## Additional storage labels
+  labels: {}
+
+## Mount existing extra PVC
+extraStorage: {}
+    ## Internal volume name
+#  - name:
+    ## Container mount path
+#    mountPath:
+    ## Name of existing PVC
+#    pvcName:
+
+## Network policies
+networkPolicy: {}
+  ## Ingress and Egress policies
+  # ingress: {}
+  # egress: {}

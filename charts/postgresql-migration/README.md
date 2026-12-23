@@ -44,20 +44,12 @@ Set `enabled: false` on an entry to skip it without deleting it.
 
 ## This chart does not create databases
 
-Databases are created by the [`postgresql-cnpg`](../postgresql-cnpg) chart —
-`bootstrap.database` for the first, and `databases` (CNPG `Database` objects) for
-the rest. The operator reconciles them.
-
-That is deliberate. Creating them here would mean `CREATE DATABASE` outside a
-transaction, no `IF NOT EXISTS` to make it idempotent, and a standing rule never
-to list the database the cluster already made. The operator does it properly, and
-Flyway goes back to what it is for: **migrating schemas inside databases that
-already exist.**
+Provision the databases and their owners before running the migration Job. For Bharat Vistaar, prepare the cluster and database roles through the [migration profile](../../config/migration/README.md). Flyway migrates schemas inside existing databases.
 
 So a target here names a database that must already exist. Pointing one at a
 missing database fails with a connection error, not a helpful message.
 
-## Adding a migration## Adding a migration
+## Adding a migration
 
 Drop a file into the target's directory, following Flyway's naming
 (`V<version>__<description>.sql`):

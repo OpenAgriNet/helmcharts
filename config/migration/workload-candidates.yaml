@@ -1,0 +1,35 @@
+# Review worksheet. This file is not a Helm values overlay.
+# Use the owning chart or a small manifest for each workload once its inputs are confirmed.
+dependencies:
+  bharat-vistaar-ui:
+    status: verify-SmartStudy-and-OAN-UI-routes-and-identity
+  litellm:
+    chart: charts/litellm
+    status: identify-live-owner-and-model-routes-before-deciding-placement
+  gemma-vllm:
+    status: qualify-GPU-nodes-model-storage-and-DHI-runtime
+  wazuh:
+    status: select-Kubernetes-agent-profile-and-permissions
+  legacy-provider-log-upload:
+    status: confirm-retirement-after-v1-consumer-handoff
+  langfuse-storage-maintenance:
+    status: verify-whether-daily-archive-and-maintenance-are-distinct-jobs
+  docs-pipeline-language-detector:
+    status: confirm-language-detection-parity-before-retiring-the-legacy-service
+  sandbox-inventory:
+    status: refresh-build-host-SQL-host-and-development-geofence
+
+# VM-facing ports are retained as Service ports where clients require them.
+plannedWorkloads:
+  bharat-voice: {namespace: bv-migration-services, port: 8003}
+  network-health: {namespace: bv-migration-services, port: 8002}
+  location-resolver: {status: excluded-from-mausamgram-profile, legacyPort: 8010}
+  notification: {namespace: bv-migration-services, port: 8082}
+  telemetry-ingest: {namespace: bv-migration-telemetry, port: 8181}
+  telemetry-processor: {namespace: bv-migration-telemetry, port: 3333, targetPort: 3000}
+  telemetry-query: {namespace: bv-migration-telemetry, port: 3332, targetPort: 4000}
+  insight-dashboard: {namespace: bv-migration-telemetry, port: 8881}
+  uptime-tracker: {namespace: bv-migration-services}
+  imd-scraper: {status: excluded-from-mausamgram-profile}
+  langfuse-tool-report: {namespace: bv-migration-services, kind: CronJob}
+  langfuse-archive: {namespace: bv-migration-services, kind: CronJob}

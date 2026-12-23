@@ -18,6 +18,8 @@ spec:
         {{- include "clickstack.selectorLabels" . | nindent 8 }}
         app: otel-collector
       annotations:
+        # Rolls the pods when the API key is set after the first sign-up.
+        checksum/api-key: {{ .Values.hyperdx.apiKey | toString | sha256sum }}
       {{- if .Values.otel.annotations }}
         {{- with .Values.otel.annotations }}
         {{- toYaml . | nindent 8 }}
@@ -96,6 +98,8 @@ spec:
                 secretKeyRef:
                   name: {{ include "clickstack.fullname" . }}-app-secrets
                   key: api-key
+                  # HyperDX creates the key at first sign-up, so it must start without one.
+                  optional: true
             - name: CLICKHOUSE_USER
               value: {{ .Values.otel.clickhouseUser | default .Values.clickhouse.config.users.otelUserName }}
             - name: CLICKHOUSE_PASSWORD

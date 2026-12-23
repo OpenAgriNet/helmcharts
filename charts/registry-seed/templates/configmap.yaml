@@ -152,7 +152,9 @@ data:
                  "timeoutMs": a.get("timeoutMs", 15000),
                  "retryMax": a.get("retryMax", DEFAULT_RETRIES
                                   if a["action"] in REPEATABLE_ACTIONS else 0),
-                 "status": "active"}
+                 "status": "active",
+                 # A GET whose operation declares a request body (AIF's two reads).
+                 **({"sendsBody": True} if a.get("sendsBody") else {})}
                 for a in listed]
 
 
@@ -209,9 +211,8 @@ data:
             # A row pointing at a ref that does not serve the pack stores
             # happily and fails later, at whoever resolves it.
             pack = s["capability"].partition(":")[2]
-            url = ("https://raw.githubusercontent.com/OpenAgriNet/network-specs/"
-                   f'{DOC["schemaPackRef"]}/schema/{pack}/{s["version"]}'
-                   "/attributes.yaml")
+            url = ("https://openagrinet.github.io/network-specs/"
+                   f'schema/{pack}/{s["version"]}/attributes.yaml')
             ok = ensure("SchemaRegistry", "capabilityCode", s["capability"],
                         {"capabilityCode": s["capability"], "name": s["name"],
                          "version": s["version"], "schemaUrl": url,

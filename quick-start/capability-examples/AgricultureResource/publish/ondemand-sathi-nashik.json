@@ -1,0 +1,127 @@
+{
+  "context": {
+    "action": "catalog/publish",
+    "version": "2.0.0",
+    "transactionId": "a3000000-0000-4000-8000-000000000001",
+    "messageId": "b3000000-0000-4000-8000-000000000001",
+    "timestamp": "2026-11-23T09:30:00Z",
+    "networkId": "oan.dev",
+    "senderId": "oan.dev",
+    "receiverId": "oan.dev"
+  },
+  "message": {
+    "catalogs": [
+      {
+        "id": "cat-sathi",
+        "bppId": "oan.dev",
+        "bppUri": "https://oan.dev",
+        "descriptor": {
+          "code": "SATHI_SEED_STOCK",
+          "name": "SATHI certified seed availability"
+        },
+        "provider": {
+          "id": "sathi",
+          "descriptor": {
+            "code": "SATHI",
+            "name": "SATHI (Seed Authentication, Traceability and Holistic Inventory)"
+          }
+        },
+        "isActive": true,
+        "resources": [
+          {
+            "id": "res-sathi-stock:27:487",
+            "descriptor": {
+              "code": "sathi-stock",
+              "name": "SATHI certified seed stock - Nashik, Maharashtra"
+            },
+            "resourceAttributes": {
+              "@context": "https://openagrinet.github.io/network-specs/schema/AgricultureResource/v0.2/context.jsonld",
+              "@type": "openagrinet:AgricultureResource",
+              "informationMode": "OnDemand",
+              "subjectCategories": [
+                "Crop"
+              ],
+              "agricultureSubjects": [
+                {
+                  "descriptor": {
+                    "code": "A0102",
+                    "name": "PADDY (DHAN)"
+                  }
+                },
+                {
+                  "descriptor": {
+                    "code": "A0104",
+                    "name": "WHEAT"
+                  }
+                },
+                {
+                  "descriptor": {
+                    "code": "A0101",
+                    "name": "BARLEY"
+                  }
+                }
+              ],
+              "coverageAreas": [
+                {
+                  "codeScheme": "LGD",
+                  "areaLevel": "State",
+                  "areaCode": "27",
+                  "areaName": "Maharashtra"
+                },
+                {
+                  "codeScheme": "LGD",
+                  "areaLevel": "District",
+                  "areaCode": "487",
+                  "areaName": "Nashik"
+                },
+                {
+                  "type": "Polygon",
+                  "coordinates": [
+                    [
+                      [
+                        73.6,
+                        19.8
+                      ],
+                      [
+                        74.1,
+                        19.8
+                      ],
+                      [
+                        74.1,
+                        20.2
+                      ],
+                      [
+                        73.6,
+                        20.2
+                      ],
+                      [
+                        73.6,
+                        19.8
+                      ]
+                    ]
+                  ]
+                }
+              ],
+              "actions": [
+                {
+                  "action": "select",
+                  "operationRef": "https://openagrinet.github.io/network-specs/api/external/sathi/stock/v0.2/openapi.yaml#/paths/~1inv-apis2~1stock~1getSeedAvailability/post"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "publishDirectives": [
+      {
+        "catalogId": "cat-sathi",
+        "catalogType": "REGULAR",
+        "visibleTo": [
+          "oan.dev",
+          "net-b.oan.dev"
+        ]
+      }
+    ]
+  }
+}

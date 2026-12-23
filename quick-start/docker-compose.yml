@@ -559,6 +559,178 @@ services:
     ports:
       - "127.0.0.1:${MOCKAGMARKNET_PORT}:9101"
 
+  # PM-KISAN is two services behind one host here: the OTP chatbot, whose
+  # envelope carries its key beside the ciphertext, and the grievance desk,
+  # whose envelope is AES-GCM under a key and nonce fixed in the environment.
+  # The adapter chooses between them by capability, so a mock speaking only one
+  # would leave half the provider leg untested.
+  #
+  # The key and nonce come from the same two variables the adapter reads. That
+  # is deliberate: were they separate, a drift between the two sides would look
+  # exactly like a mapping fault.
+  mock-pmkisan:
+    image: ${MOCKPMKISAN_IMAGE}
+    pull_policy: missing
+    container_name: ${STACK_PREFIX:-}mock-pmkisan
+    restart: unless-stopped
+    logging: *logging
+    networks: [oan-internal]
+    environment:
+      PMKISAN_GRIEVANCE_KEY: ${PMKISAN_GRIEVANCE_KEY}
+      PMKISAN_GRIEVANCE_IV: ${PMKISAN_GRIEVANCE_IV}
+    command:
+      - "-addr=:9102"
+      # Both services answer plain text where the envelope belongs when the
+      # token is wrong, which is how the real ones refuse. That is what proves
+      # the adapter sent a token rather than the call happening to work.
+      - "-otp-token=${PMKISAN_OTP_TOKEN}"
+      - "-service-token=${PMKISAN_SERVICE_TOKEN}"
+      # The OTP that verifies, and the one registration that does NOT exist.
+      # Inverted on purpose: holding a single valid id made every fixture
+      # carrying a different one look like a fault, when the not-found path is
+      # the rarer thing worth reaching deliberately.
+      - "-otp=${MOCKPMKISAN_OTP:-1234}"
+      - "-unknown-reg-no=${MOCKPMKISAN_UNKNOWN_REG_NO:-UNKNOWN0000}"
+    ports:
+      - "127.0.0.1:${MOCKPMKISAN_PORT}:9102"
+
+  # AIF verifies a farmer by sending an OTP to their registered mobile number,
+  # so the session path cannot be exercised against the real service by
+  # anybody who is not that farmer. This stands in for it.
+  #
+  # Two credentials on every read, as the real one wants: the service apiKey
+  # and the farmer's bearer. A call carrying one and not the other is a 401,
+  # which is what proves the adapter sent both.
+  mock-aif:
+    image: ${MOCKAIF_IMAGE}
+    pull_policy: missing
+    container_name: ${STACK_PREFIX:-}mock-aif
+    restart: unless-stopped
+    logging: *logging
+    networks: [oan-internal]
+    command:
+      - "-addr=:9103"
+      # The same variable the adapter reads, so a drift between the two sides
+      # cannot look like a mapping fault.
+      - "-api-key=${AIF_API_KEY:-local-aif-key}"
+      - "-otp=${MOCKAIF_OTP:-123456}"
+      # The one beneficiary id AIF does not know, for reaching the refusal
+      # path on purpose rather than by holding a single valid id.
+      - "-unknown-beneficiary=${MOCKAIF_UNKNOWN_BENEFICIARY:-999999}"
+      - "-expires-in=${MOCKAIF_EXPIRES_IN:-3600}"
+    ports:
+      - "127.0.0.1:${MOCKAIF_PORT}:9103"
+
+  # PMFBY gates its policy and claim reads behind an OTP to the farmer's
+  # registered mobile, for the same reason AIF does, so the same argument
+  # applies: a mock is the only way the session path gets run locally.
+  #
+  # It serves both halves of PMFBY -- the NIC insurance endpoints and the FGMS
+  # grievance ones behind their own login -- because they are one host with
+  # two envelopes, and an adapter that gets the envelopes crossed should fail
+  # here rather than in production.
+  mock-pmfby:
+    image: ${MOCKPMFBY_IMAGE:-oan-mockpmfby:local}
+    pull_policy: missing
+    container_name: ${STACK_PREFIX:-}mock-pmfby
+    restart: unless-stopped
+    logging: *logging
+    networks: [oan-internal]
+    command:
+      - "-addr=:9104"
+      # The same variables the adapter's pmfby auth reads, so a drift between
+      # the two sides cannot look like a mapping fault.
+      - "-access-uid=${PMFBY_ACCESS_UID:-local-pmfby-uid}"
+      - "-access-pwd=${PMFBY_ACCESS_PWD:-local-pmfby-pwd}"
+      - "-otp=${MOCKPMFBY_OTP:-123456}"
+      # The one mobile PMFBY does not know, for reaching the refusal path on
+      # purpose rather than by holding a single valid number.
+      - "-unknown-mobile=${MOCKPMFBY_UNKNOWN_MOBILE:-9999999999}"
+      - "-expires-in=${MOCKPMFBY_EXPIRES_IN:-3600}"
+    ports:
+      - "127.0.0.1:${MOCKPMFBY_PORT:-9104}:9104"
+
+  # KCC's own host is PRODUCTION -- an OTP sent there is a real SMS to a real
+  # farmer's phone -- so a mock is the only way this leg gets run locally at
+  # all, not merely the convenient way.
+  #
+  # Every body on the wire is sealed with the same fixed AES-256 key the
+  # adapter holds, and only successes are sealed: a refusal comes back in
+  # clear. An adapter that reads the two the same way should fail here.
+  mock-kcc:
+    image: ${MOCKKCC_IMAGE:-oan-mockkcc:local}
+    pull_policy: missing
+    container_name: ${STACK_PREFIX:-}mock-kcc
+    restart: unless-stopped
+    logging: *logging
+    networks: [oan-internal]
+    command:
+      - "-addr=:9105"
+      # The same variables the adapter's kcc auth and envelope read, so a
+      # drift between the two sides cannot look like a mapping fault.
+      - "-key=${KCC_ENCRYPTION_KEY:-dev-only-mock-kcc-key-0123456789}"
+      - "-user-id=${KCC_USER_ID:-local-kcc-user}"
+      - "-password=${KCC_PASSWORD:-local-kcc-password}"
+      - "-entity-type=${KCC_ENTITY_TYPE:-KRISHIKA}"
+      - "-otp=${MOCKKCC_OTP:-123456}"
+      # The one mobile KCC has no application for, for reaching the refusal
+      # path on purpose rather than by holding a single valid number.
+      - "-unknown-mobile=${MOCKKCC_UNKNOWN_MOBILE:-9999999999}"
+      - "-expires-in=${MOCKKCC_EXPIRES_IN:-300}"
+    ports:
+      - "127.0.0.1:${MOCKKCC_PORT:-9106}:9105"
+
+  # KHC's filing WRITES a real grievance to a real help desk, and the host we
+  # hold is UAT, so every local run of the filing path goes here. The live one
+  # is for a single deliberate test with the desk owner, not for development.
+  #
+  # It also answers the reference lists the tool reads directly, outside Beckn,
+  # so the geography walk can be exercised without a million-row fetch from the
+  # provider.
+  mock-khc:
+    image: ${MOCKKHC_IMAGE:-oan-mockkhc:local}
+    pull_policy: missing
+    container_name: ${STACK_PREFIX:-}mock-khc
+    restart: unless-stopped
+    logging: *logging
+    networks: [oan-internal]
+    command:
+      - "-addr=:9106"
+      # The same variable the adapter's khc auth reads, so a drift between the
+      # two sides cannot look like a mapping fault. It is the WHOLE
+      # Authorization value, because that is what a static header scheme sends.
+      - "-auth-header=${KHC_AUTH_HEADER:-ApiKey local-khc-key}"
+      - "-otp=${MOCKKHC_OTP:-123456}"
+      # The one mobile KHC already knows, for reaching the existing-farmer
+      # branch; every other mobile answers isRegistered false and so has to
+      # send a name and a gender on the filing.
+      - "-registered-mobile=${MOCKKHC_REGISTERED_MOBILE:-9000000001}"
+      - "-grievance-prefix=${MOCKKHC_GRIEVANCE_PREFIX:-BR}"
+    ports:
+      - "127.0.0.1:${MOCKKHC_PORT:-9107}:9106"
+
+  # Where a farmer's session lives between the call that buys it and the calls
+  # that spend it. Only a provider that holds one needs this -- AIF today --
+  # and the adapter dials it only when setup.py renders the cache plugin, so
+  # for every other deployment this container sits idle.
+  #
+  # No volume and no persistence: a session outliving a restart is not worth
+  # the disk, and an expired or missing one is already an answer the adapter
+  # knows how to give ("verify again").
+  redis:
+    image: redis:8.2-alpine
+    pull_policy: missing
+    container_name: ${STACK_PREFIX:-}redis
+    restart: unless-stopped
+    logging: *logging
+    networks: [oan-internal]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   # Verifies the caller, calls the upstream provider, answers synchronously.
   # It has no provider address of its own: it reads the ProviderSchema row,
   # so repointing it at a different upstream is a registry write, not a
@@ -575,6 +747,9 @@ services:
     depends_on:
       sunbird-registry-service:
         condition: service_healthy
+      # Same reason as network-adapter: the cache plugin dials Redis at load.
+      redis:
+        condition: service_healthy
     environment:
       <<: *adapter-env
       OTEL_SERVICE_NAME: provider-adapter
@@ -585,6 +760,14 @@ services:
       # halves. Named here and read at call time, so the value is in neither a
       # config file nor the registry.
       MAUSAMGRAM_AUTH: ${MAUSAMGRAM_AUTH}
+      # SATHI's key goes in the JSON body (authScheme body), read at call time.
+      SATHI_API_KEY: ${SATHI_API_KEY}
+      # SHC's refresh token, traded for an access token at call time.
+      SHC_REFRESH_TOKEN: ${SHC_REFRESH_TOKEN}
+      # GFR's refresh token, for its soil-test call.
+      GFR_REFRESH_TOKEN: ${GFR_REFRESH_TOKEN:-}
+      # SMAM's service token, sent in its Token header at call time.
+      SMAM_TOKEN: ${SMAM_TOKEN:-}
       # The mandi upstream's credentials. Agmarknet issues its own token, so
       # these two are exchanged for one at call time. Named here and read then,
       # so neither is in a config file or in the registry.
@@ -608,6 +791,34 @@ services:
       PMKISAN_GRIEVANCE_IV: ${PMKISAN_GRIEVANCE_IV:-}
       PMKISAN_SERVICE_TOKEN: ${PMKISAN_SERVICE_TOKEN:-}
       PMKISAN_OTP_TOKEN: ${PMKISAN_OTP_TOKEN:-}
+      # PMFBY's login pair, exchanged for the token the call carries. The login
+      # URL is rendered into the config; only these two stay variables.
+      PMFBY_ACCESS_UID: ${PMFBY_ACCESS_UID:-}
+      PMFBY_ACCESS_PWD: ${PMFBY_ACCESS_PWD:-}
+      # PMFBY's OTHER login. The pair above is FGMS, which the NIC endpoints
+      # refuse with 403; those authenticate as a registered farmer and check
+      # the OTP password as a second header beside the token.
+      PMFBY_MOBILE: ${PMFBY_MOBILE:-}
+      PMFBY_PASSWORD: ${PMFBY_PASSWORD:-}
+      PMFBY_OTP_PASSWORD: ${PMFBY_OTP_PASSWORD:-}
+      # A third style again: farmerMobileExists takes this one as a QUERY
+      # parameter, not a header, and is the only call that does.
+      PMFBY_AUTH_TOKEN: ${PMFBY_AUTH_TOKEN:-}
+      # AIF's service key, sent in the apiKey header beside the farmer's
+      # bearer. The bearer is not here: it is bought per farmer at call time
+      # and held in Redis, never configured.
+      AIF_API_KEY: ${AIF_API_KEY:-}
+      # KCC's login pair and the key every body is sealed under. The key is
+      # shared out of band and is the same in both directions; the IV is the
+      # key's first sixteen bytes unless KCC names one.
+      KCC_USER_ID: ${KCC_USER_ID:-}
+      KCC_PASSWORD: ${KCC_PASSWORD:-}
+      KCC_ENCRYPTION_KEY: ${KCC_ENCRYPTION_KEY:-}
+      KCC_ENCRYPTION_IV: ${KCC_ENCRYPTION_IV:-}
+      # KHC's service key, whole header value and all ("ApiKey <key>"): the
+      # static header scheme sends its variable verbatim. The farmer's token is
+      # not here -- it is bought on confirm and held in Redis.
+      KHC_AUTH_HEADER: ${KHC_AUTH_HEADER:-}
     volumes:
       - ./config/adapters/multi-adapter/provider-adapter.yaml:/app/config/adapter.yaml:ro
       - ./config/adapters/multi-adapter/routing-provider.yaml:/app/config/routing-provider.yaml:ro
@@ -627,12 +838,21 @@ services:
         condition: service_healthy
       discovery-service:
         condition: service_started
+      # The cache plugin dials Redis as it loads, so a deployment holding a
+      # session fails to boot if Redis is not up yet. Unconditional because a
+      # deployment holding none renders no cache plugin and never dials.
+      redis:
+        condition: service_healthy
     environment:
       <<: *adapter-env
       OTEL_SERVICE_NAME: network-adapter
       # Upstream credentials for the single-mode provider module, read at call
       # time -- the same variables and reasons as provider-adapter.
       MAUSAMGRAM_AUTH: ${MAUSAMGRAM_AUTH}
+      SATHI_API_KEY: ${SATHI_API_KEY}
+      SHC_REFRESH_TOKEN: ${SHC_REFRESH_TOKEN}
+      GFR_REFRESH_TOKEN: ${GFR_REFRESH_TOKEN:-}
+      SMAM_TOKEN: ${SMAM_TOKEN:-}
       AGMARKNET_ACCESS_NAME: ${AGMARKNET_ACCESS_NAME}
       AGMARKNET_PASSWORD: ${AGMARKNET_PASSWORD}
       MOCKAGMARKNET_TOKEN: ${MOCKAGMARKNET_TOKEN:-local-mandi-token}
@@ -644,6 +864,34 @@ services:
       PMKISAN_GRIEVANCE_IV: ${PMKISAN_GRIEVANCE_IV:-}
       PMKISAN_SERVICE_TOKEN: ${PMKISAN_SERVICE_TOKEN:-}
       PMKISAN_OTP_TOKEN: ${PMKISAN_OTP_TOKEN:-}
+      # PMFBY's login pair, exchanged for the token the call carries. The login
+      # URL is rendered into the config; only these two stay variables.
+      PMFBY_ACCESS_UID: ${PMFBY_ACCESS_UID:-}
+      PMFBY_ACCESS_PWD: ${PMFBY_ACCESS_PWD:-}
+      # PMFBY's OTHER login. The pair above is FGMS, which the NIC endpoints
+      # refuse with 403; those authenticate as a registered farmer and check
+      # the OTP password as a second header beside the token.
+      PMFBY_MOBILE: ${PMFBY_MOBILE:-}
+      PMFBY_PASSWORD: ${PMFBY_PASSWORD:-}
+      PMFBY_OTP_PASSWORD: ${PMFBY_OTP_PASSWORD:-}
+      # A third style again: farmerMobileExists takes this one as a QUERY
+      # parameter, not a header, and is the only call that does.
+      PMFBY_AUTH_TOKEN: ${PMFBY_AUTH_TOKEN:-}
+      # AIF's service key, sent in the apiKey header beside the farmer's
+      # bearer. The bearer is not here: it is bought per farmer at call time
+      # and held in Redis, never configured.
+      AIF_API_KEY: ${AIF_API_KEY:-}
+      # KCC's login pair and the key every body is sealed under. The key is
+      # shared out of band and is the same in both directions; the IV is the
+      # key's first sixteen bytes unless KCC names one.
+      KCC_USER_ID: ${KCC_USER_ID:-}
+      KCC_PASSWORD: ${KCC_PASSWORD:-}
+      KCC_ENCRYPTION_KEY: ${KCC_ENCRYPTION_KEY:-}
+      KCC_ENCRYPTION_IV: ${KCC_ENCRYPTION_IV:-}
+      # KHC's service key, whole header value and all ("ApiKey <key>"): the
+      # static header scheme sends its variable verbatim. The farmer's token is
+      # not here -- it is bought on confirm and held in Redis.
+      KHC_AUTH_HEADER: ${KHC_AUTH_HEADER:-}
     volumes:
       - ./config/adapters/${NETWORK_ADAPTER_DEPLOYMENT_MODE:-single-adapter}/network-adapter.yaml:/app/config/adapter.yaml:ro
       - ./tls/ca.crt:/etc/oan/ca.crt:ro

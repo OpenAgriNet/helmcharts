@@ -1,9 +1,9 @@
 # Minimum values that let `helm template` run in CI. Dummy references only -
 # see examples/ for real per-environment configuration.
 database:
-  host: postgres-rw
+  host: postgresql-rw
   passwordSecret:
-    name: registry-db
+    name: postgresql-registry
 keycloak:
   url: http://keycloak:8080/auth
   adminClientSecret:

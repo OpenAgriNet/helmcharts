@@ -1,83 +1,72 @@
 {{/*
-# ============================================================================
-# REDIS CHART HELPERS
-# Owner: OpenAgriNet Engineering Team
-# Purpose: chart-local helpers that delegate to common.
-# ============================================================================
+Expand the name of the chart.
 */}}
-
 {{- define "redis.name" -}}
-{{- include "common.name" . -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/*
+Create a default fully qualified app name.
+We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
+If release name contains chart name it will be used as a full name.
+*/}}
 {{- define "redis.fullname" -}}
-{{- include "common.fullname" . -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
 {{- end }}
 
+{{/*
+Create chart name and version as used by the chart label.
+*/}}
 {{- define "redis.chart" -}}
-{{- include "common.chart" . -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/*
+Common labels
+*/}}
 {{- define "redis.labels" -}}
-{{- include "common.labels" . -}}
+helm.sh/chart: {{ include "redis.chart" . }}
+{{ include "redis.selectorLabels" . }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
+{{/*
+Selector labels
+*/}}
 {{- define "redis.selectorLabels" -}}
-{{- include "common.selectorLabels" . -}}
+app.kubernetes.io/name: {{ include "redis.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{/*
+Create the name of the service account to use
+*/}}
 {{- define "redis.serviceAccountName" -}}
-{{- include "common.serviceAccount.name" . -}}
-{{- end }}
-
-{{- define "redis.image" -}}
-{{- include "common.image" . -}}
-{{- end }}
-
-{{/*
-REDIS_PASSWORD, from an existing Secret - this chart renders no Secret. There
-is deliberately no "auth off" switch: an empty auth.existingSecret fails the
-render rather than start a Redis that anything in the cluster can read form
-values out of. Appends common.env (secretEnv / extraEnv).
-*/}}
-{{- define "redis.env" -}}
-{{- $auth := .Values.auth -}}
-{{- if not $auth.existingSecret }}
-{{- fail (printf "%s: auth.existingSecret is required - this chart renders no Secrets and never runs Redis without a password. Create one first, e.g. kubectl -n %s create secret generic redis --from-literal=password=<pw>, then set auth.existingSecret=redis" .Chart.Name .Release.Namespace) }}
-{{- end }}
-{{- if not $auth.passwordKey }}
-{{- fail (printf "%s: auth.passwordKey is required - it names the key inside Secret %q that holds the password" .Chart.Name $auth.existingSecret) }}
-{{- end }}
-- name: REDIS_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ $auth.existingSecret }}
-      key: {{ $auth.passwordKey }}
-{{- /* redis-cli reads REDISCLI_AUTH by itself, so the probes and anyone who
-       execs in can run a plain `redis-cli ping` - the password never goes
-       on a command line, where /proc/<pid>/cmdline and `ps` would show it. */}}
-- name: REDISCLI_AUTH
-  valueFrom:
-    secretKeyRef:
-      name: {{ $auth.existingSecret }}
-      key: {{ $auth.passwordKey }}
-{{- with (include "common.env" . | trim) }}
-{{ . }}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "redis.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
 
-{{/*
-The redis-server command line, run through `sh -c`.
-
-The password goes in as config on stdin (`redis-server -` reads a config
-file from stdin; the flags after it are appended), through a here-document,
-so it is never on a command line: not in the pod spec, and not in
-/proc/1/cmdline or `ps` on the node. `exec` makes redis-server PID 1, so it
-receives SIGTERM directly and shuts down cleanly.
-
---save "" and --appendonly no turn off both RDB and AOF: nothing lands on
-disk, which is the point (ADR-0022).
-*/}}
-{{- define "redis.serverCommand" -}}
-{{- printf "exec redis-server - --save \"\" --appendonly no --maxmemory %s --maxmemory-policy %s <<EOF\nrequirepass \"$REDIS_PASSWORD\"\nEOF" (required "maxmemory is required" .Values.maxmemory | toString) (required "maxmemoryPolicy is required" .Values.maxmemoryPolicy) -}}
-{{- end }}
+{{- define "redis.masterGroupName" -}}
+{{- $masterGroupName := tpl ( .Values.haMode.masterGroupName | default "") . -}}
+{{- $validMasterGroupName := regexMatch "^[\\w-\\.]+$" $masterGroupName -}}
+{{- if $validMasterGroupName -}}
+{{ $masterGroupName }}
+{{- else -}}
+{{ required "A valid .Values.haMode.masterGroupName is required (matching ^[\\w-\\.]+$)" ""}}
+{{- end -}}
+{{- end -}}

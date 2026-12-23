@@ -48,5 +48,5 @@
 
 {{- define "photon.indexImage" -}}
 {{- $i := .Values.index.image -}}
-{{- if $i.registry }}{{ $i.registry }}/{{ end }}{{ $i.repository }}:{{ $i.tag }}
+{{- if $i.registry }}{{ $i.registry }}/{{ end }}{{ $i.repository }}{{ if $i.digest }}@{{ $i.digest }}{{ else }}:{{ $i.tag }}{{ end }}
 {{- end }}

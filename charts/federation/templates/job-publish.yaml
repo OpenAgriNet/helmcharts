@@ -6,10 +6,8 @@ metadata:
   labels:
     {{- include "federation.labels" . | nindent 4 }}
   annotations:
-    {{- toYaml .Values.job.annotations | nindent 4 }}
-    {{- with .Values.commonAnnotations }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+    {{- $annotations := merge (dict) (.Values.commonAnnotations | default dict) (.Values.job.annotations | default dict) }}
+    {{- toYaml $annotations | nindent 4 }}
 spec:
   backoffLimit: {{ .Values.job.backoffLimit }}
   ttlSecondsAfterFinished: {{ .Values.job.ttlSecondsAfterFinished }}

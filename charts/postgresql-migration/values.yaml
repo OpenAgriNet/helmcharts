@@ -43,11 +43,7 @@ serviceAccount:
 # The role needs ownership or superuser rights on each database it migrates, in
 # order to create objects and the flyway_schema_history table.
 #
-# This chart does NOT create databases. That is the postgresql-cnpg chart's job -
-# `bootstrap.database` for the first one and `databases` for the rest, both
-# reconciled by the CNPG operator. Creating them here instead would mean
-# CREATE DATABASE outside a transaction, no IF NOT EXISTS, and a rule about never
-# listing the database the cluster already made. The operator does it properly.
+# Provision the databases separately before running this chart.
 # ---------------------------------------------------------------------------
 postgresql:
   # PostgreSQL primary service, e.g. "postgres-rw". Must be the primary:

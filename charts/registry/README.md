@@ -30,8 +30,9 @@ Two things must already be running:
 
 1. **PostgreSQL** → `database.host`. See [`postgresql-cnpg`](../postgresql-cnpg),
    which creates the database and the owner role this chart connects as.
-2. **Keycloak** → `keycloak.url`. See
-   [`keycloak`](../keycloak).
+2. **Keycloak** → `keycloak.url`. See [`keycloak`](../keycloak) (Keycloak 26,
+   codecentric keycloakx). It imports no realm: with `authenticationEnabled: true`,
+   import the `sunbird-rc` realm into it first.
 
 ## Image
 
@@ -127,34 +128,26 @@ the CNPG Clusters, `keycloak` the identity provider, `registry` the registry,
 and `discovery` its own service. Services reach their database by FQDN.
 
 ```bash
-# 1. Database cluster, in `postgres`. Creates BOTH databases - `registry` via
-#    bootstrap.initdb, `keycloak` via a CNPG Database object - each owned by its
-#    own role. Nothing else lives here: one namespace to give a DBA, and one
-#    place where `get secrets` reaches database credentials.
-helm install postgres charts/postgresql-cnpg \
-  -n postgres -f charts/postgresql-cnpg/examples/postgres.dev.yaml
+# 1. Provision the registry and keycloak databases with separate owners.
+#    Use the database cluster and access grants approved for this environment.
 
 # 2. Secrets, before anything that reads them.
-#
-#    Generate the values:
-#      infra-automation: ./scripts/manage-secrets.py generate --env dev
 #
 #    One top-level key per secret, one OpenBao KV entry each. External
 #    Secrets Operator pulls each into the namespace that owns it, and
 #    Kubernetes Reflector mirrors the four that a second namespace needs:
 #
-#      registry-db         postgres  -> registry
-#      keycloak-db         postgres  -> keycloak
-#      discovery-db        postgres  -> discovery
+#      postgresql-registry   postgresql -> registry
+#      postgresql-keycloak   postgresql -> keycloak
+#      postgresql-discovery  postgresql -> discovery
 #      keycloak-admin-api  registry  -> keycloak
 #
 #    Do not create any of those twice by hand -- two copies are two values
 #    waiting to drift, and the failure reads as a database problem.
 
-# 3. Keycloak, in its own namespace. The realm import substitutes
-#    keycloakAdminClientSecret into the admin-api client on first start.
-helm install keycloak charts/keycloak \
-  -n keycloak -f charts/keycloak/examples/keycloak.dev.yaml
+# 3. Keycloak: charts/keycloak (keycloakx) deploys through config/<env>. With
+#    authentication on, import the sunbird-rc realm into it, its admin-api client
+#    secret set to keycloakAdminClientSecret.
 
 # 4. Registry — reads the same client secret, so what it sends is what Keycloak
 #    was imported with.
