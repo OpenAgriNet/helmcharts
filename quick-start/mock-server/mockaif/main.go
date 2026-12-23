@@ -8,8 +8,8 @@
 //
 //	POST /validate_beneficiaries/   beneficiaryId        -> sends an OTP
 //	POST /validate_beneficiaries/   beneficiaryId + otp  -> issues a Token
-//	GET  /Status                    loanApplicationNumber-> the loan's state
-//	GET  /support-tickets           beneficiaryId        -> the open tickets
+//	GET  /Status                    loanApplicationNumber (body) -> the loan's state
+//	GET  /support-tickets           beneficiaryId (body)         -> the open tickets
 //
 // # What it deliberately gets wrong, and why
 //
@@ -230,7 +230,11 @@ func (s *server) loanStatus(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.verified(w, r); !ok {
 		return
 	}
-	loan := r.URL.Query().Get("loanApplicationNumber")
+	loan, hasBody := bodyField(r, "loanApplicationNumber")
+	if !hasBody {
+		writeJSON(w, map[string]any{"Success": false, "Message": "Request body is empty."})
+		return
+	}
 	if loan == "" {
 		writeJSON(w, map[string]any{"Success": false, "Message": "loanApplicationNumber is required"})
 		return
@@ -256,7 +260,11 @@ func (s *server) tickets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	beneficiary := r.URL.Query().Get("beneficiaryId")
+	beneficiary, hasBody := bodyField(r, "beneficiaryId")
+	if !hasBody {
+		writeJSON(w, map[string]any{"Success": false, "Message": "Request body is empty."})
+		return
+	}
 	if beneficiary == "" {
 		writeJSON(w, map[string]any{"Success": false, "Message": "beneficiaryId is required"})
 		return
@@ -301,6 +309,16 @@ func (s *server) tickets(w http.ResponseWriter, r *http.Request) {
 // asText reads an id AIF accepts as either a number or a string. JSON has one
 // number type, so 101 arrives as 101 and formatting it as %v would give "101"
 // for an int and "101" for a float only by luck.
+// bodyField reads one field from the JSON body of a GET, which is where AIF
+// reads these two calls' input. The bool is false when there is no body.
+func bodyField(r *http.Request, name string) (string, bool) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return "", false
+	}
+	return asText(body[name]), true
+}
+
 func asText(value any) string {
 	switch v := value.(type) {
 	case string:

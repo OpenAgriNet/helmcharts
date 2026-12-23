@@ -1,8 +1,9 @@
 # AIF scheme application, status -> GET /Status.
 #
-# GET, so what the request half produces becomes the query string rather than
-# a body. The farmer's session rides as Authorization: Bearer beside the
-# service apiKey; neither is named here, both are the adapter's.
+# GET, but AIF reads its parameter from the request body, so the contract
+# declares one and the request half below is sent as that body. The farmer's
+# session rides as Authorization: Bearer beside the service apiKey; neither is
+# named here, both are the adapter's.
 
 required:
   - check: |

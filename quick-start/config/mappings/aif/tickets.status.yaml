@@ -12,7 +12,7 @@ required:
       $exists(beckn.message.contract.commitments[0].commitmentAttributes.beneficiaryId)
     message: "this capability needs beneficiaryId in commitmentAttributes"
 
-# GET, so this becomes the query string.
+# GET, but AIF reads this from the request body, which the contract declares.
 request: |
   {
     "beneficiaryId": $number(
