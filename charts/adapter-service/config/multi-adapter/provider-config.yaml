@@ -200,7 +200,7 @@ modules:
 
           - id: KnowledgeAdvisory
             config:
-              bindingKeys: "bharat-vistaar|openagrinet:KnowledgeAdvisory"
+              bindingKeys: "bharat-vistaar|openagrinet:KnowledgeResource"
               bharat-vistaar:
                 authScheme: oauth2
                 tokenUrl: "__VISTAAR_TOKEN_URL__"
