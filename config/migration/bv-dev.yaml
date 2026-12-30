@@ -107,10 +107,10 @@ applications:
       image:
         # Public on ghcr, so no pull secret.
         tag: sha-b2fac06
-      # Names the LiteLLM gateway resolves. Intent is not on Gemma: it writes the
-      # string "null" for asks[].action, which fails the turn.
+      # Names the LiteLLM gateway resolves. The DSS has no fallback of its own:
+      # falling back to gpt-5.4-mini is configured on the gateway.
       models:
-        intent: gpt-5.4-mini
+        intent: gemma-4-31b-it
         moderation: gemma-4-31b-it
         planner: gemma-4-31b-it
         composer: gemma-4-31b-it
