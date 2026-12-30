@@ -9,7 +9,7 @@
     "messageId": "b2000000-0000-4000-8000-000000000001",
     "timestamp": "2026-09-10T09:15:00Z",
     "schemaContext": [
-      "https://openagrinet.github.io/network-specs/schema/WeatherObservation/v0.1/context.jsonld#openagrinet:WeatherObservation"
+      "https://openagrinet.github.io/network-specs/schema/WeatherObservation/v0.2/context.jsonld#openagrinet:WeatherObservation"
     ]
   },
   "message": {
@@ -41,7 +41,7 @@
               "longDesc": "Invoke this Resource with a Point location to obtain one Direct WeatherObservation Resource per forecast day, each carrying that day's parameters. Values are bias-corrected model output, not station observations."
             },
             "resourceAttributes": {
-              "@context": "https://openagrinet.github.io/network-specs/schema/WeatherObservation/v0.1/context.jsonld",
+              "@context": "https://openagrinet.github.io/network-specs/schema/WeatherObservation/v0.2/context.jsonld",
               "@type": "openagrinet:WeatherObservation",
               "informationMode": "OnDemand",
               "subjectCategories": [
