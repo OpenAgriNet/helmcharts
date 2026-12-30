@@ -28,6 +28,9 @@ applications:
         namespaces: [postgresql, knowledge-provider]
       - name: postgresql-langfuse
         namespaces: [postgresql, langfuse]
+      # DSS's LiteLLM key, field api-key. Entered in OpenBao by hand; never generated.
+      - name: dss-gateway
+        namespaces: [dss]
 
   # One cluster for every service's database (postgresql-rw.postgresql:5432).
   # Same chart and image as bv-shared-postgresql, sized and named for bv-dev.
@@ -93,3 +96,48 @@ applications:
       - {name: temporal, owner: temporal}
       - {name: temporal_visibility, owner: temporal}
       - {name: langfuse, owner: langfuse}
+
+  # The DSS reasoning runtime. Called in-cluster only, so no ingress.
+  decision-support-system:
+    enabled: true
+    path: charts/decision-support-system
+    namespace: dss
+    values:
+      fullnameOverride: decision-support-system
+      image:
+        # Public on ghcr, so no pull secret.
+        tag: sha-b2fac06
+      # Names the LiteLLM gateway resolves. The DSS has no fallback of its own:
+      # falling back to gpt-5.4-mini is configured on the gateway.
+      models:
+        intent: gemma-4-31b-it
+        moderation: gemma-4-31b-it
+        planner: gemma-4-31b-it
+        composer: gemma-4-31b-it
+      modelProfile: bv-dev
+      gateway:
+        url: https://litellm-bv.vercel.app/v1
+        apiKeySecret: {name: dss-gateway, key: api-key}
+      envConfig:
+        DSS_INTENT_TIMEOUT_SECONDS: "30"
+        DSS_MODERATION_TIMEOUT_SECONDS: "30"
+        DSS_PLANNER_TIMEOUT_SECONDS: "60"
+        DSS_COMPOSER_TIMEOUT_SECONDS: "30"
+      network:
+        # The consumer tier signs the call before it leaves.
+        discoveryBaseUrl: http://network-adapter.network-adapter.svc.cluster.local:9201/consumer
+        invocationBaseUrl: http://network-adapter.network-adapter.svc.cluster.local:9201/consumer
+        # The adapter's own participant id; it rejects any other sender or network.
+        senderId: 15.252.120.61.sslip.io
+        hostId: 15.252.120.61.sslip.io
+      photon:
+        baseUrl: http://photon.photon.svc.cluster.local:2322
+        countryCodes: [IN]
+      redaction: {enabled: true}
+      ingress: {enabled: false}
+      tests: {enabled: false}
+      resources:
+        requests: {cpu: 250m, memory: 256Mi}
+        limits: {cpu: "1", memory: 512Mi}
+      commonLabels:
+        oan.in/environment: dev
