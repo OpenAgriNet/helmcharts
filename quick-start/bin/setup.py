@@ -120,14 +120,14 @@ PLACEHOLDER_WHY = """\
 PROVIDERS = {
     "mausamgram": {
         "prefix": "MAUSAMGRAM", "name": "IMD Mausamgram NWP",
-        "capability_name": "Weather Observation", "version": "v0.1",
+        "capability_name": "Weather Observation", "version": "v0.2",
         "method": "GET", "default_path": "/get-daily",
         "needs": ["MAUSAMGRAM_AUTH"],
     },
     "agmarknet": {
         "prefix": "AGMARKNET", "name": "Agmarknet Vistaar",
-        "capability_name": "Mandi Price", "version": "v0.1",
-        "method": "GET", "default_path": "/v1/fetch-agmarknet-vistaar",
+        "capability_name": "Mandi Price", "version": "v0.2",
+        "method": "GET", "default_path": "/v1/fetch-agmarknet-vistaar-location",
         "needs": ["AGMARKNET_TOKEN_URL", "AGMARKNET_ACCESS_NAME",
                   "AGMARKNET_PASSWORD"],
     },
